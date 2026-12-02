@@ -80,21 +80,21 @@ export default async function HomePage() {
         <HeroSection events={events} />
 
         <main className="min-w-0 overflow-hidden">
-          <section id="categorias" aria-labelledby="categories-title" className="scroll-mt-20 bg-[linear-gradient(180deg,#080513_0%,#0b0718_100%)] px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
-            <div className="mx-auto w-full max-w-[1460px]">
-              <div className="mb-9 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+          <section id="categorias" aria-labelledby="categories-title" className="scroll-mt-20 bg-[linear-gradient(180deg,#080513_0%,#0b0718_100%)] px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
+            <div className="mx-auto w-full max-w-[1460px] rounded-[30px] border border-white/10 bg-[radial-gradient(circle_at_50%_0%,rgba(123,97,255,.16),transparent_55%),rgba(255,255,255,.025)] p-6 shadow-[0_20px_60px_rgba(0,0,0,.18)] sm:p-10">
+              <div className="mx-auto mb-8 flex max-w-2xl flex-col items-center gap-5 text-center sm:mb-10">
                 <div>
                   <p className="mb-3 text-xs font-black uppercase tracking-[.24em] text-[#ff60df]">Explora a tu manera</p>
-                  <h2 id="categories-title" className="text-3xl font-black tracking-[-.04em] text-white sm:text-5xl">¿Qué quieres vivir?</h2>
-                  <p className="mt-3 max-w-xl text-sm leading-7 text-white/58 sm:text-base">Cada experiencia tiene su propio ritmo. Encuentra la tuya sin salir de la portada.</p>
+                  <h2 id="categories-title" className="text-3xl font-black leading-tight tracking-[-.04em] text-white sm:text-4xl">¿Qué quieres vivir?</h2>
+                  <p className="mx-auto mt-4 max-w-xl text-sm leading-7 text-white/68 sm:text-base">Cada experiencia tiene su propio ritmo. Encuentra la tuya sin salir de la portada.</p>
                 </div>
-                <Link href="/events" className="inline-flex min-h-11 items-center gap-2 self-start rounded-xl border border-white/10 bg-white/[.04] px-4 text-sm font-bold text-white transition hover:border-[#ff2bd6]/40 hover:bg-[#ff2bd6]/10 sm:self-auto">Todos los eventos <ArrowRight size={16} /></Link>
+                <Link href="/events" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[.04] px-5 py-2 text-center text-sm font-bold text-white transition hover:border-[#ff2bd6]/40 hover:bg-[#ff2bd6]/10">Todos los eventos <ArrowRight size={16} className="shrink-0" /></Link>
               </div>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-6">
                 {categories.map(({ icon: Icon, label, slug, color, glow }) => (
-                  <Link key={slug} href={`/events?category=${slug}`} className={`group flex min-h-36 flex-col justify-between rounded-2xl border border-white/[.08] bg-[linear-gradient(145deg,rgba(255,255,255,.045),rgba(255,255,255,.018))] p-5 transition duration-300 hover:-translate-y-1 hover:border-[#ff2bd6]/30 ${glow}`}>
-                    <span className={`grid size-11 place-items-center rounded-xl border border-white/[.07] bg-black/20 ${color}`}><Icon size={21} aria-hidden="true" /></span>
-                    <span className="flex items-center justify-between gap-2 text-sm font-bold text-white">{label}<ArrowRight size={15} className="shrink-0 text-white/32 transition group-hover:translate-x-1 group-hover:text-[#ff62df]" /></span>
+                  <Link key={slug} href={`/events?category=${slug}`} className={`group flex min-h-24 flex-col items-center justify-center gap-2 rounded-2xl border border-white/[.08] bg-[#100b22]/80 px-3 py-4 text-center transition duration-300 hover:-translate-y-1 hover:border-[#ff2bd6]/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#ff2bd6] ${glow}`}>
+                    <Icon size={24} aria-hidden="true" className={`${color} shrink-0 transition-transform duration-300 group-hover:scale-110`} />
+                    <span className="text-sm font-bold leading-5 text-white">{label}</span>
                   </Link>
                 ))}
               </div>

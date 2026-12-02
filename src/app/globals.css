@@ -251,11 +251,14 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: 0.75rem;
   border-radius: 9999px;
   background: linear-gradient(135deg, #ff2bd6, #7b61ff);
-  padding: 0.75rem 2rem;
+  min-height: 3rem;
+  padding: 0.8rem 2rem;
   font-size: 0.875rem;
+  line-height: 1.4;
+  text-align: center;
   font-weight: 700;
   color: white;
   box-shadow: 0 0 30px rgba(255, 43, 214, 0.3);
@@ -299,11 +302,14 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
+  gap: 0.75rem;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.03);
-  padding: 0.75rem 2rem;
+  min-height: 3rem;
+  padding: 0.8rem 2rem;
   font-size: 0.875rem;
+  line-height: 1.4;
+  text-align: center;
   font-weight: 600;
   color: var(--foreground);
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -425,8 +431,9 @@ body {
   }
   
   .btn-primary, .btn-secondary {
-    padding: 0.6rem 1.2rem;
-    font-size: 0.8rem;
+    min-height: 2.75rem;
+    padding: 0.75rem 1.5rem;
+    font-size: 0.875rem;
   }
   
   .hero-stat {
