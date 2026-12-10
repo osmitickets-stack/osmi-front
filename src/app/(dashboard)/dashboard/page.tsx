@@ -22,65 +22,6 @@ export default function DashboardPage() {
   const [tickets, setTickets] = useState<UserTicket[]>([]);
   const [loading, setLoading] = useState(true);
   const [ticketsError, setTicketsError] = useState("");
-  const [isAdmin, setIsAdmin] = useState(false);
-
-  const checkAdminStatus = () => {
-    const token = getCookie("token");
-    if (token) {
-      try {
-        const payload = JSON.parse(atob(token.split(".")[1]));
-        setIsAdmin(payload.is_staff === true || payload.is_superuser === true);
-      } catch {}
-    }
-  };
-
-  const handleConvertToOrganizer = async () => {
-    try {
-      const token = getCookie("token");
-      if (!token) return;
-      
-      const payload = JSON.parse(atob(token.split(".")[1]));
-      const userId = payload.user_id;
-
-      const checkRes = await fetch(`${API_BASE_URL}/v1/organizers?user_id=${userId}`);
-      const checkData = await checkRes.json();
-      
-      if (checkData.organizers?.length > 0) {
-        const org = checkData.organizers[0];
-        if (org.approval_status === "approved") {
-          alert("Ya eres organizador aprobado.");
-          router.push("/organizador");
-        } else if (org.approval_status === "pending") {
-          alert("Tu solicitud esta en revision. Te notificaremos cuando sea aprobada.");
-        } else {
-          alert("Tu solicitud fue rechazada. Contacta a soporte.");
-        }
-        return;
-      }
-
-      const res = await fetch(`${API_BASE_URL}/v1/organizers`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          name: "Nuevo Organizador",
-          contact_email: payload.email,
-          user_id: userId,
-          approval_status: "pending",
-        }),
-      });
-
-      if (res.ok) {
-        alert("Solicitud enviada. Un administrador la revisara pronto.");
-      } else {
-        alert("Error al enviar la solicitud.");
-      }
-    } catch (err) {
-      console.error("Error:", err);
-    }
-  };
 
   const fetchUserTickets = async () => {
     setLoading(true);
@@ -94,6 +35,10 @@ export default function DashboardPage() {
       const res = await fetch(`${API_BASE_URL}/v1/tickets`, {
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (res.status === 401) {
+        setTicketsError("Tu sesión venció. Inicia sesión de nuevo para consultar tus boletos.");
+        return;
+      }
       if (!res.ok) {
         throw new Error(`No se pudieron consultar los boletos (${res.status}).`);
       }
@@ -114,7 +59,6 @@ export default function DashboardPage() {
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       void fetchUserTickets();
-      checkAdminStatus();
     });
     return () => cancelAnimationFrame(frame);
   }, []);
@@ -149,23 +93,6 @@ const formatDate = (dateStr: string): string => {
             <p className="text-muted mt-1">Gestiona tus experiencias</p>
           </div>
           <div className="flex flex-wrap gap-2 sm:gap-3">
-            <button
-              onClick={() => router.push("/organizador")}
-              className="rounded-full bg-primary/10 px-6 py-2.5 text-sm font-semibold text-primary hover:bg-primary/20 transition-all border border-primary/20"
-            >
-              Panel Organizador
-            </button>
-            {isAdmin && (
-              <button
-                onClick={() => router.push("/admin")}
-                className="rounded-full bg-accent/10 px-6 py-2.5 text-sm font-semibold text-accent hover:bg-accent/20 transition-all border border-accent/20"
-              >
-                Panel Admin
-             </button>
-           )}
-           <Link href="/dashboard/scanner" className="rounded-full border border-primary/40 px-6 py-2.5 text-sm font-semibold text-primary hover:bg-primary/10 transition-all">
-             Control de acceso
-           </Link>
            <button
               onClick={handleLogout}
               className="rounded-full bg-white/10 px-6 py-2.5 text-sm font-semibold text-foreground hover:bg-white/20 transition-all"
@@ -187,6 +114,7 @@ const formatDate = (dateStr: string): string => {
               Intentar de nuevo
             </button>
             <Link href="/ayuda" className="ml-4 inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">Pedir ayuda</Link>
+            <Link href="/login" className="ml-4 inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">Iniciar sesión</Link>
           </div>
         ) : tickets.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

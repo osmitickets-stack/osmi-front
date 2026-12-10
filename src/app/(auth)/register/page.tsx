@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { AccountCreatedLoginError, registerCustomerAndLogin } from "@/lib/customer-auth";
 import { 
   Lock, 
   Mail, 
@@ -14,17 +14,16 @@ import {
   CheckCircle,
   AlertCircle,
   Shield,
-  XCircle,
-  Sparkles
+  XCircle
 } from "lucide-react";
 
 export default function RegisterPage() {
-  const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
+  const [registrationComplete, setRegistrationComplete] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -77,6 +76,7 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (registrationComplete || loading) return;
     
     // Marcar todos los campos como tocados
     setTouched({
@@ -92,22 +92,19 @@ export default function RegisterPage() {
     setError("");
 
     try {
-      await api.post("/v1/users", {
-        name,
-        email,
-        password,
-        role: "customer",
-      });
-
-      // Auto-login
-      const res = await api.post<{ token: string }>("/v1/auth/login", {
-        email,
-        password,
-      });
-      document.cookie = `token=${res.token}; path=/; max-age=${60 * 60 * 24 * 30}; SameSite=Lax`;
-      router.push("/dashboard");
-    } catch (err: any) {
-      setError(err.message || "Error al registrarse");
+      const token = await registerCustomerAndLogin(api, { name, email, password });
+      document.cookie = `token=${token}; path=/; max-age=${60 * 60 * 24 * 30}; SameSite=Lax`;
+      window.location.replace("/dashboard");
+    } catch (error) {
+      const accountCreated = error instanceof AccountCreatedLoginError;
+      setRegistrationComplete(accountCreated);
+      if (accountCreated) {
+        setPassword("");
+        setConfirmPassword("");
+      }
+      setError(accountCreated
+        ? "Tu cuenta fue creada, pero no pudimos iniciar sesión automáticamente. Entra desde Iniciar sesión."
+        : "No pudimos crear la cuenta. Revisa los datos o inicia sesión si ya tienes una.");
     } finally {
       setLoading(false);
     }
@@ -184,7 +181,7 @@ export default function RegisterPage() {
           {error && (
             <div className="flex items-start gap-3 bg-danger/10 border border-danger/20 rounded-2xl px-4 py-3 animate-fade-in">
               <AlertCircle size={18} className="text-danger flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-danger">{error}</p>
+              <p className="text-sm text-danger">{error} <Link href="/login" className="font-semibold underline">Iniciar sesión</Link></p>
             </div>
           )}
 
@@ -381,7 +378,7 @@ export default function RegisterPage() {
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={loading || !allValid}
+              disabled={loading || !allValid || registrationComplete}
               className="group relative w-full h-12 rounded-2xl bg-gradient-to-r from-secondary to-primary text-sm font-bold text-white overflow-hidden transition-all duration-300 hover:shadow-2xl hover:shadow-secondary/30 disabled:opacity-50 disabled:cursor-not-allowed mt-2"
             >
               <span className="absolute inset-0 bg-gradient-to-r from-primary to-secondary opacity-0 group-hover:opacity-100 transition-opacity duration-300" />

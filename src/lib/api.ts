@@ -13,10 +13,23 @@ interface RequestOptions {
 }
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
     super(message);
     this.name = "ApiError";
+    this.status = status;
   }
+}
+
+function publicErrorMessage(status: number): string {
+  if (status === 400 || status === 422) return "Revisa los datos e inténtalo de nuevo.";
+  if (status === 401) return "Inicia sesión para continuar.";
+  if (status === 403) return "No tienes permiso para realizar esta acción.";
+  if (status === 404) return "No encontramos lo que solicitaste.";
+  if (status === 409) return "La solicitud entra en conflicto con un registro existente.";
+  if (status === 429) return "Hay demasiadas solicitudes. Espera un momento e inténtalo de nuevo.";
+  return "No pudimos completar la solicitud. Inténtalo de nuevo más tarde.";
 }
 
 async function request<T = any>(endpoint: string, options: RequestOptions = {}): Promise<T> {
@@ -40,9 +53,8 @@ async function request<T = any>(endpoint: string, options: RequestOptions = {}):
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    console.error(`❌ API Error [${method} ${endpoint}]:`, response.status, errorText);
-    throw new ApiError(response.status, `API Error ${response.status}: ${errorText}`);
+    // La respuesta puede contener datos internos o de terceros. No se muestra ni se registra.
+    throw new ApiError(response.status, publicErrorMessage(response.status));
   }
 
   if (response.status === 204) {

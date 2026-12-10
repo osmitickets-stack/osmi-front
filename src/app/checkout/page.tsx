@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Elements,
@@ -14,7 +14,8 @@ import { loadStripe } from "@stripe/stripe-js";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 import { useCartStore } from "@/store/cart";
-import { API_BASE_URL, api } from "@/lib/api";
+import { api } from "@/lib/api";
+import { PendingOrderConflict, prepareCheckout } from "@/lib/checkout-flow";
 import {
   AlertCircle,
   Lock,
@@ -38,107 +39,6 @@ import {
 } from "lucide-react";
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_KEY!);
-function getCookie(name: string) {
-  if (typeof document === "undefined") return null;
-  const value = `; ${document.cookie}`;
-  const parts = value.split(`; ${name}=`);
-  if (parts.length === 2) return parts.pop()?.split(";").shift() || null;
-  return null;
-}
-
-// ============================================================
-// CUSTOMER - Busca antes de crear para evitar duplicados
-// ============================================================
-async function resolveCustomerId(customerEmail: string) {
-  if (!customerEmail || !customerEmail.trim()) {
-    throw new Error("Customer email is required");
-  }
-  const cleanEmail = customerEmail.trim().toLowerCase();
-  const token = getCookie("token");
-
-  // Usuario logueado
-  if (token) {
-    try {
-      const userRes = await fetch(`${API_BASE_URL}/v1/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      let userId = null;
-      if (userRes.ok) {
-        const userData = await userRes.json();
-        userId = userData.user_id || userData.id;
-      }
-      if (!userId) {
-        try {
-          const payload = JSON.parse(atob(token.split(".")[1]));
-          userId = payload.user_id;
-        } catch (e) { /* ignorar */ }
-      }
-      if (userId) {
-        const customerRes = await fetch(`${API_BASE_URL}/v1/customers?user_id=${userId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (customerRes.ok) {
-          const data = await customerRes.json();
-          const customers = data.customers || [];
-          if (customers.length > 0) {
-            return customers[0].publicId || customers[0].public_id || String(customers[0].id);
-          }
-        }
-        const createRes = await fetch(`${API_BASE_URL}/v1/customers`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            name: "Usuario Osmi",
-            email: cleanEmail,
-            customer_type: "registered",
-            user_id: userId,
-          }),
-        });
-        if (createRes.ok) {
-          const customer = await createRes.json();
-          return customer.publicId || customer.public_id || String(customer.id);
-        }
-      }
-    } catch (err) {
-      console.error("Error resolviendo customer:", err);
-    }
-  }
-
-  // Invitado: buscar primero por email
-  try {
-    const searchRes = await fetch(
-      `${API_BASE_URL}/v1/customers?email=${encodeURIComponent(cleanEmail)}`
-    );
-    if (searchRes.ok) {
-      const data = await searchRes.json();
-      const customers = data.customers || [];
-      if (customers.length > 0) {
-        return customers[0].publicId || customers[0].public_id || String(customers[0].id);
-      }
-    }
-
-    const guestRes = await fetch(`${API_BASE_URL}/v1/customers`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "Invitado",
-        email: cleanEmail,
-        customer_type: "guest",
-      }),
-    });
-    if (guestRes.ok) {
-      const guest = await guestRes.json();
-      return guest.publicId || guest.public_id || String(guest.id);
-    }
-  } catch (err) {
-    console.error("Error con customer invitado:", err);
-  }
-
-  return null;
-}
 
 // ============================================================
 // PASO 1: INFO
@@ -651,7 +551,8 @@ function PaymentForm({
 // PAGE PRINCIPAL
 // ============================================================
 export default function CheckoutPage() {
-  const { tickets } = useCartStore();
+  const { tickets, addTicket } = useCartStore();
+  const [cartRestored, setCartRestored] = useState(false);
   const [step, setStep] = useState<"info" | "payment">("info");
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
@@ -659,30 +560,56 @@ export default function CheckoutPage() {
   const [error, setError] = useState<string | null>(null);
   const [customerEmail, setCustomerEmail] = useState<string>("");
   const [customerName, setCustomerName] = useState<string>("");
+  const creatingPayment = useRef(false);
   const router = useRouter();
 
   // Recuperar estado al refrescar
   useEffect(() => {
-    const savedSecret = sessionStorage.getItem("osmi_client_secret");
-    const savedOrderId = sessionStorage.getItem("osmi_order_id");
-    const savedEmail = localStorage.getItem("osmi_checkout_email") || "";
-    const savedName = localStorage.getItem("osmi_checkout_name") || "";
-    if (savedSecret && savedOrderId) {
-      setClientSecret(savedSecret);
-      setOrderId(savedOrderId);
-      setStep("payment");
-      setCustomerEmail(savedEmail);
-      setCustomerName(savedName);
-    }
-  }, []);
+    const frame = requestAnimationFrame(() => {
+      if (!useCartStore.getState().tickets.length) {
+        try {
+          const savedCart = JSON.parse(sessionStorage.getItem("osmi_checkout_cart") || "[]");
+          if (Array.isArray(savedCart)) {
+            for (const ticket of savedCart) {
+              if (typeof ticket.ticketTypeId === "string" && ticket.ticketTypeId &&
+                  Number.isInteger(ticket.quantity) && ticket.quantity > 0 &&
+                  Number.isInteger(ticket.maxPerOrder) && ticket.maxPerOrder > 0 &&
+                  Number.isInteger(ticket.availableQuantity) && ticket.availableQuantity > 0) {
+                addTicket(ticket);
+              }
+            }
+          }
+        } catch { /* damaged browser cache must not create an order */ }
+      }
+      const savedSecret = sessionStorage.getItem("osmi_client_secret");
+      const savedOrderId = sessionStorage.getItem("osmi_order_id");
+      if (savedSecret && savedOrderId) {
+        setClientSecret(savedSecret);
+        setOrderId(savedOrderId);
+        setStep("payment");
+        setCustomerEmail(localStorage.getItem("osmi_checkout_email") || "");
+        setCustomerName(localStorage.getItem("osmi_checkout_name") || "");
+      }
+      setCartRestored(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [addTicket]);
 
   useEffect(() => {
-    if (!tickets.length) {
+    if (!cartRestored) return;
+    if (tickets.length) sessionStorage.setItem("osmi_checkout_cart", JSON.stringify(tickets));
+    else if (!sessionStorage.getItem("osmi_order_id")) sessionStorage.removeItem("osmi_checkout_cart");
+  }, [cartRestored, tickets]);
+
+  useEffect(() => {
+    if (cartRestored && !tickets.length && !sessionStorage.getItem("osmi_order_id")) {
       router.push("/events");
     }
-  }, [tickets, router]);
+  }, [cartRestored, tickets, router]);
 
   const handleContinue = async (email: string, name: string) => {
+    if (creatingPayment.current) return;
+    creatingPayment.current = true;
     setIsCreatingPayment(true);
     setError(null);
 
@@ -690,49 +617,26 @@ export default function CheckoutPage() {
     setCustomerName(name);
 
     try {
-      const customerId = await resolveCustomerId(email);
-      if (!customerId) {
-        setError("No se pudo crear el comprador. Intenta de nuevo.");
-        setIsCreatingPayment(false);
-        return;
-      }
-
-      const order = await api.post("/v1/orders", {
-        customer_id: customerId,
-        items: tickets.map((t) => ({
-          ticket_type_id: t.ticketTypeId,
-          quantity: t.quantity,
-        })),
-        customer_email: email,
-        customer_name: name,
-      });
-
-      const newOrderId = order.public_id || order.publicId || order.id;
-
-      const payment = await api.post("/v1/payments/intent", {
-        order_id: newOrderId,
-        currency: "MXN",
-      });
-
-      const secret = payment.client_secret || payment.clientSecret;
-      if (!secret) {
-        setError("Error al crear el pago. Intenta de nuevo.");
-        setIsCreatingPayment(false);
-        return;
-      }
-
-      sessionStorage.setItem("osmi_order_id", newOrderId);
-      sessionStorage.setItem("osmi_client_secret", secret);
-
-      setOrderId(newOrderId);
-      setClientSecret(secret);
+      const token = document.cookie.split("; ").find((part) => part.startsWith("token="))?.slice(6);
+      const { orderId: preparedOrderId, clientSecret: preparedSecret } = await prepareCheckout(
+        api, sessionStorage, {
+          email, name,
+          tickets: tickets.map((ticket) => ({ ticketTypeId: ticket.ticketTypeId, quantity: ticket.quantity })),
+          token,
+        },
+      );
+      setOrderId(preparedOrderId);
+      setClientSecret(preparedSecret);
       setStep("payment");
-    } catch (err: any) {
-      setError(err.message || "Error al crear el pago");
+    } catch (err) {
+      setError(err instanceof PendingOrderConflict ? err.message : "No pudimos preparar el pago. Si ya se registró un cargo, no vuelvas a pagar; contacta a soporte.");
     } finally {
+      creatingPayment.current = false;
       setIsCreatingPayment(false);
     }
   };
+
+  if (!cartRestored) return null;
 
   if (!tickets.length) {
     return (
@@ -743,8 +647,8 @@ export default function CheckoutPage() {
             <div className="w-20 h-20 rounded-full bg-white/5 flex items-center justify-center mx-auto mb-4">
               <ShoppingBag size={36} className="text-muted-dark" />
             </div>
-            <h1 className="text-3xl font-bold mb-4">Carrito vacío</h1>
-            <p className="text-muted mb-6">No tienes boletos seleccionados</p>
+            <h1 className="text-3xl font-bold mb-4">No pudimos restaurar el carrito</h1>
+            <p className="text-muted mb-6">Si ya preparaste un pago, no inicies otro. Contacta a soporte para verificar tu orden.</p>
             <button
               onClick={() => router.push("/events")}
               className="rounded-2xl bg-gradient-to-r from-primary to-secondary px-8 py-4 text-white font-bold hover:shadow-2xl hover:shadow-primary/30 transition-all"

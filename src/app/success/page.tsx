@@ -20,6 +20,7 @@ import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 import { useCartStore } from "@/store/cart";
 import { api } from "@/lib/api";
+import { confirmationReference, isCompletedPurchase, rememberCompletedPurchase } from "@/lib/purchase-confirmation";
 
 type ConfirmationItem = {
   ticketTypeId: string;
@@ -135,18 +136,10 @@ function SuccessPageContent() {
     let cancelled = false;
 
     async function confirmPurchase() {
-      const paymentIntentId =
-        searchParams.get("payment_intent") || "";
-
-      const orderIdFromURL =
-        searchParams.get("order_id") || "";
-
-      const orderId =
-        orderIdFromURL ||
-        sessionStorage.getItem("osmi_order_id") ||
-        "";
-
-      if (!paymentIntentId || !orderId) {
+      const reference = confirmationReference(
+        sessionStorage, searchParams.get("order_id"), searchParams.get("payment_intent"),
+      );
+      if (!reference) {
         if (!cancelled) {
           setState("error");
           setError(
@@ -156,6 +149,13 @@ function SuccessPageContent() {
         return;
       }
 
+      const { orderId, paymentIntentId, checkoutProof } = reference;
+
+      sessionStorage.setItem("osmi_payment_intent_id", paymentIntentId);
+      // The Stripe return URL is a bearer-like checkout reference. Keep it out
+      // of browser history and referrers while this tab confirms the payment.
+      if (window.location.search) window.history.replaceState(window.history.state, "", window.location.pathname);
+
       const maxAttempts = 40;
       const delayMs = 750;
 
@@ -163,20 +163,15 @@ function SuccessPageContent() {
         if (cancelled) return;
 
         try {
-          const response = await api.get<RawConfirmation>(
-            `/v1/orders/${encodeURIComponent(
-              orderId
-            )}/confirmation?payment_intent_id=${encodeURIComponent(
-              paymentIntentId
-            )}`
+          const response = await api.post<RawConfirmation>(
+            `/v1/orders/${encodeURIComponent(orderId)}/confirmation`,
+            { payment_intent_id: paymentIntentId, checkout_proof: checkoutProof },
+            document.cookie.split("; ").find((entry) => entry.startsWith("token="))?.slice(6)
           );
 
           const data = normalizeConfirmation(response);
 
-          if (
-            data.orderStatus === "completed" &&
-            data.paymentStatus === "paid"
-          ) {
+          if (isCompletedPurchase(data.orderStatus, data.paymentStatus)) {
             if (cancelled) return;
 
             setConfirmation(data);
@@ -184,8 +179,16 @@ function SuccessPageContent() {
 
             clearCart();
 
+            rememberCompletedPurchase(sessionStorage, reference);
+
             sessionStorage.removeItem("osmi_order_id");
             sessionStorage.removeItem("osmi_client_secret");
+            sessionStorage.removeItem("osmi_payment_intent_id");
+            sessionStorage.removeItem("osmi_checkout_proof");
+            sessionStorage.removeItem("osmi_order_email");
+            sessionStorage.removeItem("osmi_order_name");
+            sessionStorage.removeItem("osmi_order_cart");
+            sessionStorage.removeItem("osmi_checkout_cart");
 
             localStorage.removeItem("osmi_checkout_email");
             localStorage.removeItem("osmi_checkout_name");
