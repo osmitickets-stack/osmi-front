@@ -136,8 +136,9 @@ function SuccessPageContent() {
     let cancelled = false;
 
     async function confirmPurchase() {
+      const sessionToken = document.cookie.split("; ").find((entry) => entry.startsWith("token="))?.slice(6);
       const reference = confirmationReference(
-        sessionStorage, searchParams.get("order_id"), searchParams.get("payment_intent"),
+        sessionStorage, searchParams.get("order_id"), searchParams.get("payment_intent"), Boolean(sessionToken),
       );
       if (!reference) {
         if (!cancelled) {
@@ -166,7 +167,7 @@ function SuccessPageContent() {
           const response = await api.post<RawConfirmation>(
             `/v1/orders/${encodeURIComponent(orderId)}/confirmation`,
             { payment_intent_id: paymentIntentId, checkout_proof: checkoutProof },
-            document.cookie.split("; ").find((entry) => entry.startsWith("token="))?.slice(6)
+            sessionToken
           );
 
           const data = normalizeConfirmation(response);

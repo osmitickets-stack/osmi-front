@@ -30,3 +30,28 @@ test("a completed guest purchase retains its private reference for a same-tab re
   assert.equal(confirmationReference(store, "someone-else-order", "intent-1"), null);
   assert.equal(values.size, 3);
 });
+
+test("a fresh tab cannot recover another tab's private checkout from URL identifiers", () => {
+  const firstTab = new Map([
+    ["osmi_order_id", "order-1"],
+    ["osmi_payment_intent_id", "intent-1"],
+    ["osmi_checkout_proof", "private-proof-1"],
+  ]);
+  const store = (values) => ({ getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) });
+  assert.deepEqual(confirmationReference(store(firstTab), "order-1", "intent-1"), {
+    orderId: "order-1", paymentIntentId: "intent-1", checkoutProof: "private-proof-1",
+  });
+  assert.equal(confirmationReference(store(new Map()), "order-1", "intent-1"), null);
+  assert.equal(confirmationReference(store(firstTab), "order-2", "intent-1"), null);
+});
+
+test("only a signed-in buyer can attempt a historical proofless confirmation", () => {
+  const emptyStore = { getItem: () => null, setItem: () => {} };
+  assert.equal(confirmationReference(emptyStore, "old-order", "old-intent"), null);
+  assert.deepEqual(confirmationReference(emptyStore, "old-order", "old-intent", true), {
+    orderId: "old-order", paymentIntentId: "old-intent", checkoutProof: "",
+  });
+  assert.equal(confirmationReference(emptyStore, "old-order", null, true), null);
+  // This helper grants no access. Server verifies the token, DB ownership and
+  // payment/order pair; the integrated test covers those denials.
+});
