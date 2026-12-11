@@ -21,6 +21,7 @@ import { Footer } from "@/components/navigation/Footer";
 import { useCartStore } from "@/store/cart";
 import { api } from "@/lib/api";
 import { confirmationReference, isCompletedPurchase, rememberCompletedPurchase } from "@/lib/purchase-confirmation";
+import { browserCheckoutCoordinator, clearCompletedCheckoutAttempt } from "@/lib/checkout-flow";
 
 type ConfirmationItem = {
   ticketTypeId: string;
@@ -181,6 +182,12 @@ function SuccessPageContent() {
             clearCart();
 
             rememberCompletedPurchase(sessionStorage, reference);
+            try {
+              await clearCompletedCheckoutAttempt(sessionStorage, browserCheckoutCoordinator());
+            } catch {
+              // Keep the shared attempt locked if storage is unavailable;
+              // never turn a completed purchase into a second checkout.
+            }
 
             sessionStorage.removeItem("osmi_order_id");
             sessionStorage.removeItem("osmi_client_secret");

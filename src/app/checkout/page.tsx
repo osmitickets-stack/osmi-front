@@ -15,7 +15,7 @@ import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 import { useCartStore } from "@/store/cart";
 import { api } from "@/lib/api";
-import { PendingOrderConflict, prepareCheckout } from "@/lib/checkout-flow";
+import { PendingOrderConflict, browserCheckoutCoordinator, prepareCheckout } from "@/lib/checkout-flow";
 import {
   AlertCircle,
   Lock,
@@ -624,6 +624,7 @@ export default function CheckoutPage() {
           tickets: tickets.map((ticket) => ({ ticketTypeId: ticket.ticketTypeId, quantity: ticket.quantity })),
           token,
         },
+          browserCheckoutCoordinator(),
       );
       setOrderId(preparedOrderId);
       setClientSecret(preparedSecret);
