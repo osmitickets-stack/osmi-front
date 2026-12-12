@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PendingOrderConflict, clearCompletedCheckoutAttempt, prepareCheckout } from "../src/lib/checkout-flow.ts";
+import { PendingOrderConflict, clearCompletedCheckoutAttempt, prepareCheckout, reviewAbandonedCheckout } from "../src/lib/checkout-flow.ts";
 
 const input = {
   email: " guest@example.test ", name: "Guest Buyer",
@@ -43,6 +43,8 @@ test("guest checkout creates only an order and one payment intent, without a cus
   assert.equal(f.calls[0].token, undefined);
   assert.equal(f.calls[1].body.checkout_proof, f.calls[0].body.checkout_proof);
   assert.equal(f.calls[0].body.checkout_attempt_id, f.store.getItem("osmi_checkout_attempt_id"));
+  assert.equal(f.calls[0].body.checkout_recovery_key.length, 43);
+  assert.notEqual(f.calls[0].body.checkout_recovery_key, f.calls[0].body.checkout_proof);
 });
 
 test("refresh and back reuse the same order and intent", async () => {
@@ -142,6 +144,31 @@ test("independent tabs serialize one attempt without sharing its private proof",
   assert.equal(b.store.getItem("osmi_checkout_proof"), null);
   assert.equal(JSON.parse(shared.get("osmi_checkout_attempt")).id, a.store.getItem("osmi_checkout_attempt_id"));
   assert.equal(shared.get("osmi_checkout_proof"), undefined);
+});
+
+test("lost-tab recovery stays blocked until Server attests safe terminal state", async () => {
+  const shared = new Map(), lock = { tail: Promise.resolve() };
+  const first = fixture(shared, lock), later = fixture(shared, lock);
+  await prepareCheckout(first.api, first.store, input, first.coordinator);
+  let safe = false;
+  let checked;
+  const api = { async post(path, body) {
+    if (path === "/v1/checkout-attempts/release-check") {
+      checked = body;
+      return { safe_to_start_new: safe };
+    }
+    return later.api.post(path, body);
+  } };
+  assert.equal(await reviewAbandonedCheckout(api, later.store, later.coordinator), "blocked");
+  assert.equal(shared.has("osmi_checkout_attempt"), true);
+  assert.equal(checked.checkout_attempt_id, first.store.getItem("osmi_checkout_attempt_id"));
+  assert.equal(checked.checkout_recovery_key, JSON.parse(shared.get("osmi_checkout_attempt")).recoveryKey);
+  safe = true;
+  assert.equal(await reviewAbandonedCheckout(api, later.store, later.coordinator), "ready");
+  assert.equal(shared.has("osmi_checkout_attempt"), false);
+  const next = await prepareCheckout(later.api, later.store, input, later.coordinator);
+  assert.equal(next.orderId, "order-1");
+  assert.notEqual(later.store.getItem("osmi_checkout_attempt_id"), checked.checkout_attempt_id);
 });
 
 test("lost order response retries the same attempt and proof", async () => {

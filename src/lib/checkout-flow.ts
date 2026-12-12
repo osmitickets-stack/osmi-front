@@ -46,7 +46,7 @@ export type CheckoutTicket = { ticketTypeId: string; quantity: number };
 
 export class PendingOrderConflict extends Error {
   constructor() {
-    super("Ya hay una orden pendiente en este navegador. Continúa esa compra o contacta a soporte antes de iniciar otra.");
+    super("Hay un intento de compra anterior en este navegador. Revisa su estado antes de iniciar otra compra.");
   }
 }
 
@@ -71,14 +71,14 @@ export async function prepareCheckout(
     let clientSecret = store.getItem("osmi_client_secret") || "";
     let checkoutProof = store.getItem("osmi_checkout_proof") || "";
     let attemptId = store.getItem("osmi_checkout_attempt_id") || "";
-    let sharedAttempt: { id: string; email: string; name: string; cart: string } | null;
+    let sharedAttempt: { id: string; email: string; name: string; cart: string; recoveryKey: string } | null;
     try {
       sharedAttempt = JSON.parse(shared.getItem(sharedAttemptKey) || "null");
     } catch {
       throw new PendingOrderConflict();
     }
     if (sharedAttempt) {
-      if (sharedAttempt.id !== attemptId || sharedAttempt.email !== email ||
+      if (!sharedAttempt.recoveryKey || sharedAttempt.id !== attemptId || sharedAttempt.email !== email ||
           sharedAttempt.name !== name || sharedAttempt.cart !== cart || !checkoutProof) {
         throw new PendingOrderConflict();
       }
@@ -89,9 +89,13 @@ export async function prepareCheckout(
     } else {
       attemptId = crypto.randomUUID();
       checkoutProof = newCheckoutProof();
+      const recoveryKey = newCheckoutProof();
       store.setItem("osmi_checkout_attempt_id", attemptId);
       store.setItem("osmi_checkout_proof", checkoutProof);
-      shared.setItem(sharedAttemptKey, JSON.stringify({ id: attemptId, email, name, cart }));
+      // This distinct limited capability can release a terminal browser lock;
+      // it cannot reveal an order, client secret, ticket or checkout proof.
+      shared.setItem(sharedAttemptKey, JSON.stringify({ id: attemptId, email, name, cart, recoveryKey }));
+      sharedAttempt = { id: attemptId, email, name, cart, recoveryKey };
     }
 
     if (orderId) {
@@ -108,6 +112,7 @@ export async function prepareCheckout(
         {
           checkout_attempt_id: attemptId,
           checkout_proof: checkoutProof,
+          checkout_recovery_key: sharedAttempt.recoveryKey,
           items: input.tickets.map((ticket) => ({ ticket_type_id: ticket.ticketTypeId, quantity: ticket.quantity })),
           customer_email: email,
           customer_name: name,
@@ -132,5 +137,34 @@ export async function prepareCheckout(
     if (!clientSecret) throw new Error("Payment intent returned no client secret");
     store.setItem("osmi_client_secret", clientSecret);
     return { orderId, clientSecret };
+  });
+}
+
+// An explicit user action checks Server state before clearing a lost-tab lock.
+// A missing order, uncertain payment or live reservation remains blocked.
+export async function reviewAbandonedCheckout(
+  api: CheckoutApi, store: CheckoutStore, coordinator: CheckoutCoordinator, token?: string,
+): Promise<"ready" | "blocked"> {
+  return coordinator.run(async (shared) => {
+    let attempt: { id?: string; recoveryKey?: string } | null;
+    try { attempt = JSON.parse(shared.getItem(sharedAttemptKey) || "null"); }
+    catch { return "blocked"; }
+    if (!attempt?.id || !attempt.recoveryKey) return "blocked";
+    const result = await api.post<{ safe_to_start_new?: boolean; safeToStartNew?: boolean }>(
+      "/v1/checkout-attempts/release-check",
+      { checkout_attempt_id: attempt.id, checkout_recovery_key: attempt.recoveryKey }, token,
+    );
+    if (!(result.safe_to_start_new || result.safeToStartNew)) return "blocked";
+    // A second tab can clear the marker only after Server attests safety.
+    let current: { id?: string } | null;
+    try { current = JSON.parse(shared.getItem(sharedAttemptKey) || "null"); }
+    catch { return "blocked"; }
+    if (current?.id !== attempt.id) return "blocked";
+    shared.removeItem(sharedAttemptKey);
+    for (const key of ["osmi_checkout_attempt_id", "osmi_checkout_proof", "osmi_order_id",
+      "osmi_client_secret", "osmi_payment_intent_id", "osmi_order_email", "osmi_order_name", "osmi_order_cart"]) {
+      store.removeItem(key);
+    }
+    return "ready";
   });
 }

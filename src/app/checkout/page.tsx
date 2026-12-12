@@ -15,7 +15,7 @@ import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 import { useCartStore } from "@/store/cart";
 import { api } from "@/lib/api";
-import { PendingOrderConflict, browserCheckoutCoordinator, prepareCheckout } from "@/lib/checkout-flow";
+import { PendingOrderConflict, browserCheckoutCoordinator, prepareCheckout, reviewAbandonedCheckout } from "@/lib/checkout-flow";
 import {
   AlertCircle,
   Lock,
@@ -47,10 +47,12 @@ function CheckoutInfoStep({
   onContinue,
   isCreatingPayment,
   error,
+  onReviewAttempt,
 }: {
   onContinue: (email: string, name: string) => void;
   isCreatingPayment: boolean;
   error: string | null;
+  onReviewAttempt: (() => void) | null;
 }) {
   const { tickets } = useCartStore();
   const [email, setEmail] = useState("");
@@ -239,6 +241,13 @@ function CheckoutInfoStep({
               <AlertCircle size={18} className="text-danger flex-shrink-0 mt-0.5" />
               <span className="text-danger">{error}</span>
             </div>
+          )}
+
+          {onReviewAttempt && (
+            <button type="button" onClick={onReviewAttempt} disabled={isCreatingPayment}
+              className="w-full rounded-2xl border border-white/20 px-6 py-3 text-sm font-semibold text-foreground hover:border-primary/50 disabled:opacity-50">
+              Revisar si puedo iniciar una compra nueva
+            </button>
           )}
 
           <button
@@ -558,6 +567,7 @@ export default function CheckoutPage() {
   const [orderId, setOrderId] = useState<string | null>(null);
   const [isCreatingPayment, setIsCreatingPayment] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [canReviewAttempt, setCanReviewAttempt] = useState(false);
   const [customerEmail, setCustomerEmail] = useState<string>("");
   const [customerName, setCustomerName] = useState<string>("");
   const creatingPayment = useRef(false);
@@ -612,6 +622,7 @@ export default function CheckoutPage() {
     creatingPayment.current = true;
     setIsCreatingPayment(true);
     setError(null);
+    setCanReviewAttempt(false);
 
     setCustomerEmail(email);
     setCustomerName(name);
@@ -630,7 +641,27 @@ export default function CheckoutPage() {
       setClientSecret(preparedSecret);
       setStep("payment");
     } catch (err) {
+      setCanReviewAttempt(err instanceof PendingOrderConflict);
       setError(err instanceof PendingOrderConflict ? err.message : "No pudimos preparar el pago. Si ya se registró un cargo, no vuelvas a pagar; contacta a soporte.");
+    } finally {
+      creatingPayment.current = false;
+      setIsCreatingPayment(false);
+    }
+  };
+
+  const handleReviewAttempt = async () => {
+    if (creatingPayment.current) return;
+    creatingPayment.current = true;
+    setIsCreatingPayment(true);
+    try {
+      const token = document.cookie.split("; ").find((part) => part.startsWith("token="))?.slice(6);
+      const result = await reviewAbandonedCheckout(api, sessionStorage, browserCheckoutCoordinator(), token);
+      setCanReviewAttempt(result !== "ready");
+      setError(result === "ready"
+        ? "El intento anterior ya no bloquea una compra nueva. Si no sabes si hubo un cobro, revisa Mis boletos o contacta a soporte antes de volver a pagar."
+        : "El pago anterior podría seguir pendiente o no puede verificarse desde esta pestaña. No vuelvas a pagar; contacta a soporte para revisar la compra.");
+    } catch {
+      setError("No pudimos verificar el intento anterior. No vuelvas a pagar; contacta a soporte.");
     } finally {
       creatingPayment.current = false;
       setIsCreatingPayment(false);
@@ -671,6 +702,7 @@ export default function CheckoutPage() {
           onContinue={handleContinue}
           isCreatingPayment={isCreatingPayment}
           error={error}
+          onReviewAttempt={canReviewAttempt ? handleReviewAttempt : null}
         />
       )}
       {step === "payment" && clientSecret && orderId && (

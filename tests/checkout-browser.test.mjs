@@ -56,11 +56,12 @@ test("actual browser serializes independent checkout tabs with Web Locks", { tim
   let orderCalls = 0;
   let intentCalls = 0;
   let failIntentOnce = false;
+  let safeRelease = false;
   const page = `<!doctype html><script type="module">
-    import { prepareCheckout, browserCheckoutCoordinator, clearCompletedCheckoutAttempt } from '/checkout-flow.js';
+    import { prepareCheckout, browserCheckoutCoordinator, clearCompletedCheckoutAttempt, reviewAbandonedCheckout } from '/checkout-flow.js';
     const input = { email:'guest@example.test', name:'Browser Guest', tickets:[{ticketTypeId:'synthetic-type',quantity:1}] };
     const api = { async post(path, body) {
-      const response = await fetch(path === '/v1/orders' ? '/fake-order' : '/fake-intent', {
+      const response = await fetch(path === '/v1/orders' ? '/fake-order' : path === '/v1/payments/intent' ? '/fake-intent' : '/fake-release', {
         method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)
       });
       if (!response.ok) throw new Error('Synthetic provider failure');
@@ -70,6 +71,7 @@ test("actual browser serializes independent checkout tabs with Web Locks", { tim
       try { return {status:'ok', result:await prepareCheckout(api, sessionStorage, input, browserCheckoutCoordinator())}; }
       catch (error) { return {status:'error', name:error.name}; }
     };
+    window.reviewCheckout = () => reviewAbandonedCheckout(api, sessionStorage, browserCheckoutCoordinator());
     window.finishVerifiedCheckout = async () => {
       await clearCompletedCheckoutAttempt(sessionStorage, browserCheckoutCoordinator());
       for (const key of ['osmi_order_id','osmi_client_secret','osmi_checkout_proof','osmi_order_email','osmi_order_name','osmi_order_cart']) sessionStorage.removeItem(key);
@@ -97,6 +99,9 @@ test("actual browser serializes independent checkout tabs with Web Locks", { tim
         return;
       }
       res.end(JSON.stringify({ client_secret: "synthetic-client-secret" }));
+    } else if (req.url === "/fake-release" && req.method === "POST") {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ safe_to_start_new: safeRelease }));
     } else {
       res.setHeader("Content-Type", "text/html");
       res.end(page);
@@ -159,8 +164,10 @@ test("actual browser serializes independent checkout tabs with Web Locks", { tim
     const shared = await first.evaluate("JSON.parse(localStorage.getItem('osmi_checkout_attempt'))");
     assert.equal(typeof shared.id, "string");
     assert.equal(Object.hasOwn(shared, "checkoutProof"), false);
+    assert.equal(typeof shared.recoveryKey, "string");
     const losingTab = results[0].status === "error" ? first : second;
     const winningTab = results[0].status === "ok" ? first : second;
+    assert.notEqual(shared.recoveryKey, await winningTab.evaluate("sessionStorage.getItem('osmi_checkout_proof')"));
     assert.equal(await losingTab.evaluate("sessionStorage.getItem('osmi_checkout_proof') === null"), true);
     await winningTab.command("Page.reload", { ignoreCache: true });
     await sleep(150);
@@ -187,6 +194,14 @@ test("actual browser serializes independent checkout tabs with Web Locks", { tim
     assert.equal(orderCalls, 2);
     assert.equal(intentCalls, 3);
     assert.equal(await replacement.evaluate("sessionStorage.getItem('osmi_checkout_proof') === null"), true);
+    assert.equal(await replacement.evaluate("window.reviewCheckout()"), "blocked");
+    assert.equal(orderCalls, 2);
+    safeRelease = true; // Synthetic Server has verified the old payment is final.
+    assert.equal(await replacement.evaluate("window.reviewCheckout()"), "ready");
+    const afterRelease = await replacement.evaluate("window.runCheckout()");
+    assert.equal(afterRelease.status, "ok");
+    assert.equal(orderCalls, 3);
+    assert.equal(intentCalls, 4);
   } finally {
     if (browserConnection) {
       await Promise.race([browserConnection.command("Browser.close").catch(() => {}), sleep(500)]);
