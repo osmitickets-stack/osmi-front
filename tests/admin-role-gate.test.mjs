@@ -18,9 +18,16 @@ test("admin navigation checks current backend role and rejects changed sessions"
   let backendRole = "admin";
   let backendStatus = "active";
   let backendCode = 200;
+  let scannerAllowed = false;
   let lookups = 0;
   const backend = createServer((req, res) => {
     lookups++;
+    if (req.url === "/v1/check-in/events" && req.headers.authorization === `Bearer ${token}`) {
+      const allowed = scannerAllowed && backendStatus === "active" && backendCode === 200;
+      res.writeHead(backendCode, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ events: allowed ? [{ publicId: "synthetic-event", name: "Isolated" }] : [] }));
+      return;
+    }
     if (req.url !== `/v1/users/${userId}` || req.headers.authorization !== `Bearer ${token}`) {
       res.writeHead(401).end(); return;
     }
@@ -61,6 +68,18 @@ test("admin navigation checks current backend role and rejects changed sessions"
     backendCode = 200;
     const forged = `x.${Buffer.from(JSON.stringify({ user_id: userId, role: "admin" })).toString("base64url")}.forged`;
     assert.equal((await visit(forged)).headers.get("location"), "/login", "altered token retained access");
+    const scanner = (cookie) => fetch(`http://127.0.0.1:${frontPort}/dashboard/scanner`, {
+      headers: cookie ? { Cookie: `token=${cookie}` } : {}, redirect: "manual", cache: "no-store",
+    });
+    assert.equal((await scanner(token)).headers.get("location"), "/dashboard", "unassigned actor reached scanner");
+    scannerAllowed = true;
+    assert.equal((await scanner(token)).status, 200, "assigned actor could not reach scanner");
+    backendStatus = "inactive";
+    assert.equal((await scanner(token)).headers.get("location"), "/dashboard", "inactive actor retained scanner");
+    backendStatus = "active";
+    backendCode = 401;
+    assert.equal((await scanner(token)).headers.get("location"), "/login", "revoked scanner session retained access");
+    assert.equal((await scanner(null)).headers.get("location"), "/login");
   } finally {
     front.kill();
     backend.closeAllConnections(); backend.close();
