@@ -62,8 +62,11 @@ function CheckoutInfoStep({
   const [focusedField, setFocusedField] = useState<"name" | "email" | null>(null);
 
   useEffect(() => {
-    const savedEmail = localStorage.getItem("osmi_checkout_email") || "";
-    const savedName = localStorage.getItem("osmi_checkout_name") || "";
+    // Contact details belong to this checkout tab, not persistent shared storage.
+    localStorage.removeItem("osmi_checkout_email");
+    localStorage.removeItem("osmi_checkout_name");
+    const savedEmail = sessionStorage.getItem("osmi_checkout_email") || "";
+    const savedName = sessionStorage.getItem("osmi_checkout_name") || "";
     setEmail(savedEmail);
     setName(savedName);
   }, []);
@@ -112,8 +115,8 @@ function CheckoutInfoStep({
 
     if (hasError) return;
 
-    localStorage.setItem("osmi_checkout_email", email.trim().toLowerCase());
-    localStorage.setItem("osmi_checkout_name", name.trim());
+    sessionStorage.setItem("osmi_checkout_email", email.trim().toLowerCase());
+    sessionStorage.setItem("osmi_checkout_name", name.trim());
     onContinue(
     email.trim().toLowerCase(),
     name.trim()
@@ -597,8 +600,8 @@ export default function CheckoutPage() {
         setClientSecret(savedSecret);
         setOrderId(savedOrderId);
         setStep("payment");
-        setCustomerEmail(localStorage.getItem("osmi_checkout_email") || "");
-        setCustomerName(localStorage.getItem("osmi_checkout_name") || "");
+        setCustomerEmail(sessionStorage.getItem("osmi_checkout_email") || "");
+        setCustomerName(sessionStorage.getItem("osmi_checkout_name") || "");
       }
       setCartRestored(true);
     });

@@ -197,6 +197,8 @@ function SuccessPageContent() {
             sessionStorage.removeItem("osmi_order_name");
             sessionStorage.removeItem("osmi_order_cart");
             sessionStorage.removeItem("osmi_checkout_cart");
+            sessionStorage.removeItem("osmi_checkout_email");
+            sessionStorage.removeItem("osmi_checkout_name");
 
             localStorage.removeItem("osmi_checkout_email");
             localStorage.removeItem("osmi_checkout_name");
@@ -216,13 +218,8 @@ function SuccessPageContent() {
             }
             return;
           }
-        } catch (err) {
+        } catch {
           if (attempt === maxAttempts - 1 && !cancelled) {
-            console.error(
-              "Error consultando confirmación:",
-              err
-            );
-
             setState("error");
             setError(
               "No pudimos verificar la compra en este momento. Si Stripe confirmó el cargo, no vuelvas a pagar. Intenta consultar nuevamente en unos momentos."

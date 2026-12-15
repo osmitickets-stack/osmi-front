@@ -111,8 +111,13 @@ export default function OrganizadorDashboardPage() {
           headers: { Authorization: `Bearer ${token}` },
         }
       );
+      if (!orgRes.ok) {
+        setError("No pudimos verificar tu perfil de organizador. Inténtalo de nuevo.");
+        return;
+      }
       const orgData = await orgRes.json();
-      const organizerId = orgData.organizers?.[0]?.public_uuid;
+      const organizer = orgData.organizers?.find((item: { user_id?: string; approval_status?: string }) => item.user_id === userId && item.approval_status === "approved");
+      const organizerId = organizer?.public_uuid;
 
       if (!organizerId) {
         setError("No tienes perfil de organizador. Regístrate primero.");
@@ -127,61 +132,13 @@ export default function OrganizadorDashboardPage() {
           headers: { Authorization: `Bearer ${token}` },
         }
       );
-      
-      let eventsData = [];
-      if (eventsRes.ok) {
-        const data = await eventsRes.json();
-        eventsData = data.events || [];
-      } else {
-        // Si no hay eventos, usar datos de ejemplo
-        eventsData = [
-          {
-            id: "1",
-            public_id: "evento-1",
-            name: "Colabora con Desfragmentado",
-            description: "Grabá una canción, produce un tema o colaborá con el artista",
-            start_date: "2026-08-08T21:32:00Z",
-            end_date: "2026-08-09T00:00:00Z",
-            location: "Estudio Frequency404",
-            cover_image_url: "https://res.cloudinary.com/dkasxv8fj/image/upload/v1779219665/WhatsApp_Image_2026-05-09_at_2.02.54_PM_mxqy93.jpg",
-            status: "published",
-            tickets_sold: 45,
-            total_capacity: 100,
-            revenue: 125000,
-            created_at: "2026-08-01T00:00:00Z",
-          },
-          {
-            id: "2",
-            public_id: "evento-2",
-            name: "Concierto de Rap en el Centro",
-            description: "Noche de hip hop con artistas locales",
-            start_date: "2026-09-15T20:00:00Z",
-            end_date: "2026-09-15T23:00:00Z",
-            location: "Foro Independencia",
-            cover_image_url: null,
-            status: "pending",
-            tickets_sold: 0,
-            total_capacity: 50,
-            revenue: 0,
-            created_at: "2026-08-10T00:00:00Z",
-          },
-          {
-            id: "3",
-            public_id: "evento-3",
-            name: "Festival de Música Independiente",
-            description: "El festival más esperado del año",
-            start_date: "2026-10-20T12:00:00Z",
-            end_date: "2026-10-22T23:00:00Z",
-            location: "Parque Metropolitano",
-            cover_image_url: null,
-            status: "draft",
-            tickets_sold: 0,
-            total_capacity: 200,
-            revenue: 0,
-            created_at: "2026-08-12T00:00:00Z",
-          },
-        ];
+      if (!eventsRes.ok) {
+        setError("No pudimos cargar tus eventos. Inténtalo de nuevo.");
+        return;
       }
+
+      const data = await eventsRes.json();
+      const eventsData: Event[] = Array.isArray(data.events) ? data.events : [];
 
       setEvents(eventsData);
 
@@ -198,9 +155,8 @@ export default function OrganizadorDashboardPage() {
         published_events: published.length,
       });
 
-    } catch (err: any) {
-      console.error("Error fetching organizer data:", err);
-      setError(err.message || "Error al cargar los datos");
+    } catch {
+      setError("No pudimos verificar tu perfil o cargar tus eventos. Inténtalo de nuevo.");
     } finally {
       setLoading(false);
     }

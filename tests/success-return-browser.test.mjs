@@ -54,7 +54,11 @@ test("real Front Stripe return uses private guest proof and releases completed c
   let confirmationCalls = 0;
   let completed = false;
   let wrongPayload = false;
+  let leakedProofInURL = false;
+  let leakedProofInReferrer = false;
   const apiServer = createServer(async (req, res) => {
+    leakedProofInURL ||= (req.url || "").includes(proof);
+    leakedProofInReferrer ||= (req.headers.referer || "").includes(proof);
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type");
@@ -118,6 +122,8 @@ test("real Front Stripe return uses private guest proof and releases completed c
       sessionStorage.setItem('osmi_order_id', ${JSON.stringify(orderId)});
       sessionStorage.setItem('osmi_payment_intent_id', ${JSON.stringify(paymentIntent)});
       sessionStorage.setItem('osmi_checkout_proof', ${JSON.stringify(proof)});
+      sessionStorage.setItem('osmi_checkout_email', 'guest@example.invalid');
+      sessionStorage.setItem('osmi_checkout_name', 'Synthetic Guest');
       sessionStorage.setItem('osmi_checkout_attempt_id', 'synthetic-attempt');
       localStorage.setItem('osmi_checkout_attempt', JSON.stringify({id:'synthetic-attempt'}));
     ` });
@@ -135,10 +141,20 @@ test("real Front Stripe return uses private guest proof and releases completed c
     }
     assert.equal(await page.evaluate("document.body?.innerText?.includes('COMPRA CONFIRMADA')"), true);
     assert.equal(wrongPayload, false);
+    for (let i = 0; i < 200; i++) {
+      if ((await page.evaluate("sessionStorage.getItem('osmi_checkout_proof')")) === null) break;
+      await sleep(100);
+    }
     assert.equal(await page.evaluate("sessionStorage.getItem('osmi_checkout_proof')"), null);
+    assert.equal(await page.evaluate("sessionStorage.getItem('osmi_checkout_email')"), null);
+    assert.equal(await page.evaluate("sessionStorage.getItem('osmi_checkout_name')"), null);
+    assert.equal(await page.evaluate("localStorage.getItem('osmi_checkout_email')"), null);
     assert.equal(await page.evaluate("sessionStorage.getItem('osmi_completed_checkout_proof')"), proof);
     assert.equal(await page.evaluate("localStorage.getItem('osmi_checkout_attempt')"), null);
     assert.equal(await page.evaluate("location.search"), "");
+    assert.equal(leakedProofInURL, false, "private proof appeared in a request URL");
+    assert.equal(leakedProofInReferrer, false, "private proof appeared in a referrer");
+    assert.equal(frontLog.includes(proof), false, "private proof appeared in Front logs");
     t.diagnostic(`real Front return confirmed after ${confirmationCalls} isolated API checks`);
   } finally {
     if (browser) await Promise.race([browser.command("Browser.close").catch(() => {}), sleep(500)]);
