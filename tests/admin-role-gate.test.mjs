@@ -19,6 +19,7 @@ test("admin navigation checks current backend role and rejects changed sessions"
   let backendStatus = "active";
   let backendCode = 200;
   let scannerAllowed = false;
+  let organizerAllowed = false;
   let lookups = 0;
   const backend = createServer((req, res) => {
     lookups++;
@@ -26,6 +27,12 @@ test("admin navigation checks current backend role and rejects changed sessions"
       const allowed = scannerAllowed && backendStatus === "active" && backendCode === 200;
       res.writeHead(backendCode, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ events: allowed ? [{ publicId: "synthetic-event", name: "Isolated" }] : [] }));
+      return;
+    }
+    if (req.url === "/v1/organizers/me" && req.headers.authorization === `Bearer ${token}`) {
+      const allowed = organizerAllowed && backendStatus === "active" && backendCode === 200;
+      res.writeHead(backendCode, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+      res.end(JSON.stringify({ organizers: allowed ? [{ public_uuid: "synthetic-organizer" }] : [] }));
       return;
     }
     if (req.url !== `/v1/users/${userId}` || req.headers.authorization !== `Bearer ${token}`) {
@@ -80,6 +87,23 @@ test("admin navigation checks current backend role and rejects changed sessions"
     backendCode = 401;
     assert.equal((await scanner(token)).headers.get("location"), "/login", "revoked scanner session retained access");
     assert.equal((await scanner(null)).headers.get("location"), "/login");
+    backendCode = 200;
+    const organizer = (cookie) => fetch(`http://127.0.0.1:${frontPort}/organizador`, {
+      headers: cookie ? { Cookie: `token=${cookie}` } : {}, redirect: "manual", cache: "no-store",
+    });
+    assert.equal((await organizer(token)).headers.get("location"), "/dashboard", "unapproved organizer reached panel");
+    organizerAllowed = true;
+    assert.equal((await organizer(token)).status, 200, "approved organizer could not reach panel");
+    assert.equal((await organizer(forged)).headers.get("location"), "/login", "altered token reached organizer panel");
+    organizerAllowed = false;
+    assert.equal((await organizer(token)).headers.get("location"), "/dashboard", "revoked approval retained panel access");
+    organizerAllowed = true;
+    backendStatus = "inactive";
+    assert.equal((await organizer(token)).headers.get("location"), "/dashboard", "inactive organizer retained panel access");
+    backendStatus = "active";
+    backendCode = 401;
+    assert.equal((await organizer(token)).headers.get("location"), "/login", "revoked organizer session retained access");
+    assert.equal((await organizer(null)).headers.get("location"), "/login");
   } finally {
     front.kill();
     backend.closeAllConnections(); backend.close();

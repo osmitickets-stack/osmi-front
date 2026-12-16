@@ -100,15 +100,11 @@ export default function OrganizadorDashboardPage() {
         return;
       }
 
-      // Obtener datos del organizador
-      const payload = JSON.parse(atob(token.split(".")[1]));
-      const userId = payload.user_id;
-
-      // Obtener el organizer_id
       const orgRes = await fetch(
-        `${API_BASE_URL}/v1/organizers?user_id=${userId}`,
+        `${API_BASE_URL}/v1/organizers/me`,
         {
           headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
         }
       );
       if (!orgRes.ok) {
@@ -116,8 +112,7 @@ export default function OrganizadorDashboardPage() {
         return;
       }
       const orgData = await orgRes.json();
-      const organizer = orgData.organizers?.find((item: { user_id?: string; approval_status?: string }) => item.user_id === userId && item.approval_status === "approved");
-      const organizerId = organizer?.public_uuid;
+      const organizerId = orgData.organizers?.[0]?.publicUuid;
 
       if (!organizerId) {
         setError("No tienes perfil de organizador. Regístrate primero.");

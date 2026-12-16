@@ -83,18 +83,19 @@ export default function CrearEventoPage() {
       return;
     }
 
-    const payload = JSON.parse(atob(token.split(".")[1]));
-    const userId = payload.user_id;
-
-    fetch(`${API_BASE_URL}/v1/organizers?user_id=${userId}`, {
+    fetch(`${API_BASE_URL}/v1/organizers/me`, {
       headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
     })
-      .then((res) => res.json())
+      .then((res) => {
+        if (!res.ok) throw new Error("organizer profile unavailable");
+        return res.json();
+      })
       .then((data) => {
         const org = data.organizers?.[0];
-        if (org) {
+        if (typeof org?.publicUuid === "string" && org.publicUuid) {
           setIsOrganizer(true);
-          setOrganizerId(org.public_uuid);
+          setOrganizerId(org.publicUuid);
         } else {
           setError("No tienes perfil de organizador. Regístrate primero.");
         }
