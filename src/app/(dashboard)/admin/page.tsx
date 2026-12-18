@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Shield, CheckCircle, XCircle } from "lucide-react";
 import { API_BASE_URL } from "@/lib/api";
+import { RefundAdminPanel } from "@/components/refunds/RefundAdminPanel";
 
 interface OrganizerRequest {
   public_uuid: string;
@@ -18,6 +19,7 @@ export default function AdminPage() {
   const router = useRouter();
   const [requests, setRequests] = useState<OrganizerRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refundToken, setRefundToken] = useState("");
 
   useEffect(() => {
     fetchRequests();
@@ -26,6 +28,7 @@ export default function AdminPage() {
   const fetchRequests = async () => {
     try {
       const token = getCookie("token");
+      setRefundToken(token || "");
       const res = await fetch(`${API_BASE_URL}/v1/organizers`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -116,6 +119,8 @@ export default function AdminPage() {
             <p className="text-muted">No hay solicitudes pendientes</p>
           </div>
         )}
+        {process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && refundToken &&
+          <RefundAdminPanel token={refundToken} />}
       </main>
     </div>
   );

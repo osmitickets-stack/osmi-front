@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Ticket, Calendar, MapPin } from "lucide-react";
 import { API_BASE_URL } from "@/lib/api";
+import { TicketRefundPanel } from "@/components/refunds/TicketRefundPanel";
 
 interface UserTicket {
   ticket_id: string;
@@ -22,6 +23,7 @@ export default function DashboardPage() {
   const [tickets, setTickets] = useState<UserTicket[]>([]);
   const [loading, setLoading] = useState(true);
   const [ticketsError, setTicketsError] = useState("");
+  const [refundToken, setRefundToken] = useState("");
 
   const fetchUserTickets = async () => {
     setLoading(true);
@@ -29,9 +31,11 @@ export default function DashboardPage() {
     try {
       const token = getCookie("token");
       if (!token) {
+		setRefundToken("");
         setTicketsError("Inicia sesión para consultar tus boletos.");
         return;
       }
+	  setRefundToken(token);
       const res = await fetch(`${API_BASE_URL}/v1/tickets`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -79,6 +83,7 @@ const formatDate = (dateStr: string): string => {
 };
 
   const handleLogout = () => {
+    setRefundToken("");
     document.cookie = "token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
     router.push("/");
   };
@@ -149,6 +154,8 @@ const formatDate = (dateStr: string): string => {
             <button onClick={() => router.push("/events")} className="rounded-full bg-primary px-6 py-3 text-sm font-bold text-white shadow-lg shadow-primary/30 hover:bg-primary/90 transition-all">Explorar eventos</button>
           </div>
         )}
+        {process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && refundToken &&
+          <TicketRefundPanel token={refundToken} />}
       </main>
     </div>
   );
