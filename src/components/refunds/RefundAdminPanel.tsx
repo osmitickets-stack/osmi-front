@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
 type Receipt = {
@@ -8,6 +8,13 @@ type Receipt = {
   requestedMinor: string; approvedMinor?: string;
   tickets: Array<{ ticketId: string; amountMinor: string }>;
   rejectionReason?: string;
+};
+
+type Queue = {
+  requests: Array<{ folio: string; orderId: string; status: string; requestedMinor: string; currency: string; ticketCount: number; requestedAt: string; processingAt?: string }>;
+  exceptions: Array<{ providerRefundId: string; orderId: string; providerStatus: string; amountMinor: string; currency: string; createdAt: string }>;
+  nextRequestPage: number;
+  nextExceptionPage: number;
 };
 
 // Embedded in the existing admin page; API rechecks active superuser status.
@@ -18,6 +25,22 @@ export function RefundAdminPanel({ token }: { token: string }) {
   const [explanation, setExplanation] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [queue, setQueue] = useState<Queue | null>(null);
+  const [queueError, setQueueError] = useState("");
+  const [queuePage, setQueuePage] = useState(1);
+  async function loadQueue(page = queuePage) {
+    try {
+      const result = await api.post<Queue>("/v1/refund-requests/queue", { page, page_size: 20 }, token, { cache: "no-store" });
+      setQueue({ ...result, requests: result.requests ?? [], exceptions: result.exceptions ?? [],
+        nextRequestPage: result.nextRequestPage ?? 0, nextExceptionPage: result.nextExceptionPage ?? 0 });
+      setQueuePage(page);
+      setQueueError("");
+    } catch {
+      setQueue(null);
+      setQueueError("No se pudo consultar la bandeja de reembolsos.");
+    }
+  }
+  useEffect(() => { void loadQueue(); }, [token]);
   async function load() {
     if (!folio.trim() || busy) return;
     setBusy(true); setError("");
@@ -33,6 +56,7 @@ export function RefundAdminPanel({ token }: { token: string }) {
       setReceipt(await api.post<Receipt>(`/v1/refund-requests/${encodeURIComponent(receipt.folio)}/${action}`,
         action === "approve" ? { economic_responsibility: responsibility } : { explanation: explanation.trim() },
         token, { cache: "no-store" }));
+      void loadQueue();
     } catch { setError("No se pudo registrar la decisión. Consulta el estado antes de volver a actuar."); }
     finally { setBusy(false); }
   }
@@ -43,6 +67,7 @@ export function RefundAdminPanel({ token }: { token: string }) {
     try {
       setReceipt(await api.post<Receipt>(`/v1/refund-requests/${encodeURIComponent(receipt.folio)}/process`,
         {}, token, { cache: "no-store" }));
+      void loadQueue();
     } catch {
       // A timeout can follow provider acceptance; never offer a blind retry.
       setError("El resultado financiero necesita conciliación. Consulta el folio y el proveedor antes de otra acción.");
@@ -51,6 +76,24 @@ export function RefundAdminPanel({ token }: { token: string }) {
   return <section className="glass-card mt-8 p-6" aria-label="Gestión de reembolsos">
     <h2 className="text-xl font-bold">Solicitudes de devolución</h2>
     <p className="mt-2 text-sm text-muted">Consulta un folio y verifica los boletos e importes antes de decidir. Aprobar no devuelve dinero todavía.</p>
+    <div className="mt-4 space-y-3" aria-label="Bandeja de reembolsos">
+      <button type="button" onClick={() => void loadQueue()} className="rounded-full border border-white/20 px-4 py-2">Actualizar bandeja</button>
+      {queueError && <p role="alert">{queueError}</p>}
+      {queue && <>
+        <p>Página {queuePage}. Solicitudes abiertas: {queue.requests.length}{queue.nextRequestPage ? " (hay más páginas)" : ""}. Excepciones financieras sin boleto identificado: {queue.exceptions.length}{queue.nextExceptionPage ? " (hay más páginas)" : ""}.</p>
+        <ul>{queue.requests.map((item) => <li key={item.folio} className="py-1">
+          <button type="button" onClick={() => { setFolio(item.folio); setReceipt(null); }} className="underline">{item.folio}</button>
+          {` · ${item.status} · ${item.ticketCount} boleto(s) · ${item.requestedMinor} centavos ${item.currency}`}
+        </li>)}</ul>
+        {queue.exceptions.length > 0 && <div role="alert"><strong>Revisión financiera requerida:</strong><ul>
+          {queue.exceptions.map((item) => <li key={item.providerRefundId}>{item.providerRefundId} · {item.providerStatus} · {item.amountMinor} centavos {item.currency}. Conciliar sin asignar boletos por importe.</li>)}
+        </ul></div>}
+        <div className="flex gap-2">
+          <button type="button" disabled={queuePage === 1} onClick={() => void loadQueue(queuePage - 1)}>Anterior</button>
+          <button type="button" disabled={!queue.nextRequestPage && !queue.nextExceptionPage} onClick={() => void loadQueue(queuePage + 1)}>Siguiente</button>
+        </div>
+      </>}
+    </div>
     <div className="mt-4 flex flex-wrap gap-2">
       <input value={folio} onChange={(event) => setFolio(event.target.value)} placeholder="Folio de solicitud" aria-label="Folio de solicitud" className="min-w-64 flex-1 rounded-lg bg-black/30 p-3" />
       <button type="button" disabled={busy || !folio.trim()} onClick={() => void load()} className="rounded-full border border-white/20 px-4 py-2">Consultar</button>

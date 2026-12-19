@@ -81,6 +81,12 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
     }
     if (req.url === "/v1/tickets" && auth === `Bearer ${buyerToken}`) { res.end('{"tickets":[]}'); return; }
     if (req.url === "/v1/organizers" && auth === `Bearer ${adminToken}`) { res.end('{"organizers":[]}'); return; }
+    if (req.url === "/v1/refund-requests/queue" && auth === `Bearer ${adminToken}` && req.method === "POST") {
+      res.end(JSON.stringify({ requests: [{ folio, orderId: orderID, status: refundStatus,
+        requestedMinor: "1000", currency: "MXN", ticketCount: 1, requestedAt: "2026-12-18T00:00:00Z" }],
+        exceptions: [{ providerRefundId: "re_synthetic", orderId: orderID, providerStatus: "succeeded",
+          amountMinor: "500", currency: "MXN", createdAt: "2026-12-18T00:00:00Z" }] })); return;
+    }
     if (req.url === "/v1/refund-eligible-tickets" && auth === `Bearer ${buyerToken}` && req.method === "POST") {
       res.end(JSON.stringify({ tickets: [{ ticketId: ticketID, orderId: orderID, eventName: "Evento sintético",
         paidMinor: "1000", currency: "MXN", voluntaryAvailable: true }] })); return;
@@ -149,7 +155,9 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
     await page.send("Network.setCookie", { name: "token", value: adminToken, url: `http://127.0.0.1:${frontPort}/` });
     await page.send("Page.navigate", { url: `http://127.0.0.1:${frontPort}/admin` });
     await until(page, "document.body?.innerText?.includes('Solicitudes de devolución')");
-    await page.eval(`var field=document.querySelector('input[aria-label="Folio de solicitud"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'${folio}'); field.dispatchEvent(new Event('input',{bubbles:true}))`);
+    await until(page, "document.body?.innerText?.includes('re_synthetic')");
+    assert.equal(await page.eval("document.body?.innerText?.includes('Excepciones financieras sin boleto identificado: 1')"), true);
+    await page.eval(`document.querySelector('[aria-label="Bandeja de reembolsos"] button.underline')?.click()`);
     await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Consultar'))?.click()");
     await until(page, "document.body?.innerText?.includes('Aprobar sin procesar')");
     await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Aprobar sin procesar'))?.click()");
