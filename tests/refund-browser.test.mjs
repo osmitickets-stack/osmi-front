@@ -61,7 +61,8 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
   const ticketID = "33333333-3333-4333-8333-333333333333";
   const orderID = "44444444-4444-4444-8444-444444444444";
   const folio = "55555555-5555-4555-8555-555555555555";
-  let submits = 0, approvals = 0, processes = 0;
+  let submits = 0, approvals = 0, processes = 0, resolutions = 0;
+  let externalResolved = false;
   let refundStatus = "requested";
   const receipt = () => ({ folio, orderId: orderID, status: refundStatus, reasonCode: "voluntary",
     requestedMinor: "1000", approvedMinor: refundStatus === "requested" ? "0" : "1000",
@@ -84,8 +85,16 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
     if (req.url === "/v1/refund-requests/queue" && auth === `Bearer ${adminToken}` && req.method === "POST") {
       res.end(JSON.stringify({ requests: [{ folio, orderId: orderID, status: refundStatus,
         requestedMinor: "1000", currency: "MXN", ticketCount: 1, requestedAt: "2026-12-18T00:00:00Z" }],
-        exceptions: [{ providerRefundId: "re_synthetic", orderId: orderID, providerStatus: "succeeded",
+        exceptions: externalResolved ? [] : [{ providerRefundId: "re_synthetic", orderId: orderID, providerStatus: "succeeded",
           amountMinor: "500", currency: "MXN", createdAt: "2026-12-18T00:00:00Z" }] })); return;
+    }
+    if (req.url === "/v1/refund-requests/external/resolve" && auth === `Bearer ${adminToken}` && req.method === "POST") {
+      let body = ""; for await (const part of req) body += part;
+      const submitted = JSON.parse(body);
+      assert.equal(submitted.provider_refund_id, "re_synthetic");
+      assert.deepEqual(submitted.ticket_ids, [ticketID]);
+      assert.equal(typeof submitted.explanation, "string");
+      resolutions++; externalResolved = true; res.end("{}"); return;
     }
     if (req.url === "/v1/refund-eligible-tickets" && auth === `Bearer ${buyerToken}` && req.method === "POST") {
       res.end(JSON.stringify({ tickets: [{ ticketId: ticketID, orderId: orderID, eventName: "Evento sintético",
@@ -166,6 +175,12 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
     await until(page, "document.body?.innerText?.includes('resultado financiero necesita conciliación')");
     assert.equal(approvals, 1);
     assert.equal(processes, 1, "uncertain provider response caused a blind retry");
+    await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Revisar caso'))?.click()");
+    await until(page, "document.querySelector('[aria-label=\"Conciliación externa\"]') !== null");
+    await page.eval(`var inputs=document.querySelectorAll('[aria-label="Conciliación externa"] textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(inputs[0],'${ticketID}'); inputs[0].dispatchEvent(new Event('input',{bubbles:true})); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(inputs[1],'Synthetic verified provider record'); inputs[1].dispatchEvent(new Event('input',{bubbles:true}))`);
+    await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Verificar y conciliar boletos'))?.click()");
+    await until(page, "document.body?.innerText?.includes('Excepciones financieras sin boleto identificado: 0')");
+    assert.equal(resolutions, 1, "manual case was submitted more than once");
   } finally {
     if (browser) await Promise.race([browser.send("Browser.close").catch(() => {}), sleep(500)]);
     page?.close(); browser?.close(); edge?.kill(); front.kill();

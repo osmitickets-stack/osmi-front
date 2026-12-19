@@ -28,6 +28,9 @@ export function RefundAdminPanel({ token }: { token: string }) {
   const [queue, setQueue] = useState<Queue | null>(null);
   const [queueError, setQueueError] = useState("");
   const [queuePage, setQueuePage] = useState(1);
+  const [externalRefundId, setExternalRefundId] = useState("");
+  const [externalTicketIds, setExternalTicketIds] = useState("");
+  const [externalExplanation, setExternalExplanation] = useState("");
   async function loadQueue(page = queuePage) {
     try {
       const result = await api.post<Queue>("/v1/refund-requests/queue", { page, page_size: 20 }, token, { cache: "no-store" });
@@ -41,6 +44,20 @@ export function RefundAdminPanel({ token }: { token: string }) {
     }
   }
   useEffect(() => { void loadQueue(); }, [token]);
+  async function resolveExternal() {
+    const ticketIds = externalTicketIds.split(/[\s,]+/).map((value) => value.trim()).filter(Boolean);
+    if (busy || !externalRefundId || ticketIds.length === 0 || externalExplanation.trim().length < 10 ||
+        !window.confirm("Confirma en el proveedor el reembolso y verifica cada boleto e importe. Esta acción invalidará solo los QR seleccionados.")) return;
+    setBusy(true); setError("");
+    try {
+      await api.post("/v1/refund-requests/external/resolve", {
+        provider_refund_id: externalRefundId, ticket_ids: ticketIds, explanation: externalExplanation.trim(),
+      }, token, { cache: "no-store" });
+      setExternalRefundId(""); setExternalTicketIds(""); setExternalExplanation("");
+      await loadQueue();
+    } catch { setError("No se pudo verificar o conciliar el reembolso. Los boletos siguen pendientes de revisión."); }
+    finally { setBusy(false); }
+  }
   async function load() {
     if (!folio.trim() || busy) return;
     setBusy(true); setError("");
@@ -86,13 +103,26 @@ export function RefundAdminPanel({ token }: { token: string }) {
           {` · ${item.status} · ${item.ticketCount} boleto(s) · ${item.requestedMinor} centavos ${item.currency}`}
         </li>)}</ul>
         {queue.exceptions.length > 0 && <div role="alert"><strong>Revisión financiera requerida:</strong><ul>
-          {queue.exceptions.map((item) => <li key={item.providerRefundId}>{item.providerRefundId} · {item.providerStatus} · {item.amountMinor} centavos {item.currency}. Conciliar sin asignar boletos por importe.</li>)}
+          {queue.exceptions.map((item) => <li key={item.providerRefundId}>{item.providerRefundId} · pedido {item.orderId} · {item.providerStatus} · {item.amountMinor} centavos {item.currency}. Conciliar sin asignar boletos por importe.
+            <button type="button" onClick={() => setExternalRefundId(item.providerRefundId)} className="ml-2 underline">Revisar caso</button>
+          </li>)}
         </ul></div>}
         <div className="flex gap-2">
           <button type="button" disabled={queuePage === 1} onClick={() => void loadQueue(queuePage - 1)}>Anterior</button>
           <button type="button" disabled={!queue.nextRequestPage && !queue.nextExceptionPage} onClick={() => void loadQueue(queuePage + 1)}>Siguiente</button>
         </div>
       </>}
+      {externalRefundId && <div className="space-y-2 rounded-lg border border-amber-400 p-3" aria-label="Conciliación externa">
+        <p>Reembolso del proveedor: {externalRefundId}. Verifica en el proveedor su estado, pedido e importe antes de continuar.</p>
+        <label className="block">IDs públicos de boletos afectados, separados por coma
+          <textarea value={externalTicketIds} onChange={(event) => setExternalTicketIds(event.target.value)} className="mt-1 block w-full rounded-lg bg-black/30 p-2" />
+        </label>
+        <label className="block">Evidencia y motivo de la asociación
+          <textarea value={externalExplanation} onChange={(event) => setExternalExplanation(event.target.value)} className="mt-1 block w-full rounded-lg bg-black/30 p-2" />
+        </label>
+        <button type="button" disabled={busy || !externalTicketIds.trim() || externalExplanation.trim().length < 10}
+          onClick={() => void resolveExternal()} className="rounded-full border border-amber-400 px-4 py-2">Verificar y conciliar boletos</button>
+      </div>}
     </div>
     <div className="mt-4 flex flex-wrap gap-2">
       <input value={folio} onChange={(event) => setFolio(event.target.value)} placeholder="Folio de solicitud" aria-label="Folio de solicitud" className="min-w-64 flex-1 rounded-lg bg-black/30 p-3" />
