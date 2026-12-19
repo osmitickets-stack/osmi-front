@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
 type Option = { ticketId: string; orderId: string; eventName: string; paidMinor: string; currency: string; voluntaryAvailable: boolean };
-type Receipt = { folio: string; status: string; requestedMinor: string; approvedMinor?: string; currency: string; tickets: Array<{ ticketId: string }>; rejectionReason?: string };
+type Receipt = { folio: string; status: string; requestedMinor: string; approvedMinor?: string; currency: string; tickets: Array<{ ticketId: string }>; rejectionReason?: string; history?: Array<{ status: string; changedAt: string }> };
 const reasons = [
   ["voluntary", "Cancelación voluntaria"], ["event_cancelled", "Evento cancelado"],
   ["event_changed", "Cambio sustancial"], ["platform_error", "Error de plataforma"],
@@ -102,6 +102,14 @@ export function TicketRefundPanel({ token, orderId, checkoutProof }: { token?: s
       {receipt.approvedMinor && <p>Importe aprobado: {money(receipt.approvedMinor, receipt.currency)}</p>}
       <p>Boletos afectados: {receipt.tickets.map((ticket) => ticket.ticketId).join(", ")}</p>
       {receipt.rejectionReason && <p>Motivo del rechazo: {receipt.rejectionReason}</p>}
+      {!!receipt.history?.length && <div aria-label="Historial de la devolución">
+        <h3 className="font-semibold">Seguimiento</h3>
+        <ol className="mt-2 space-y-1">
+          {receipt.history.map((event, index) => <li key={`${event.changedAt}-${index}`}>
+            {event.status} · {new Date(event.changedAt).toLocaleString("es-MX")}
+          </li>)}
+        </ol>
+      </div>}
       <button type="button" onClick={() => void refresh()} className="rounded-full border border-white/20 px-4 py-2">Actualizar estado</button>
     </div>}
   </section>;

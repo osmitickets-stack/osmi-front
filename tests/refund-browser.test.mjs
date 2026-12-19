@@ -66,7 +66,8 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
   let refundStatus = "requested";
   const receipt = () => ({ folio, orderId: orderID, status: refundStatus, reasonCode: "voluntary",
     requestedMinor: "1000", approvedMinor: refundStatus === "requested" ? "0" : "1000",
-    currency: "MXN", tickets: [{ ticketId: ticketID, amountMinor: "1000" }] });
+    currency: "MXN", tickets: [{ ticketId: ticketID, amountMinor: "1000" }],
+    history: [{ status: "requested", changedAt: "2026-12-18T00:00:00Z" }] });
   const api = createServer(async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
@@ -161,6 +162,7 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
     await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Enviar solicitud'))?.click()");
     await until(page, `document.body?.innerText?.includes('${folio}')`);
     assert.equal(submits, 1, "browser submitted a duplicate request");
+    assert.equal(await page.eval("document.body?.innerText?.includes('Seguimiento')"), true);
     await page.send("Network.setCookie", { name: "token", value: adminToken, url: `http://127.0.0.1:${frontPort}/` });
     await page.send("Page.navigate", { url: `http://127.0.0.1:${frontPort}/admin` });
     await until(page, "document.body?.innerText?.includes('Solicitudes de devolución')");
