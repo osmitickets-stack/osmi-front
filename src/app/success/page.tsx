@@ -22,6 +22,7 @@ import { useCartStore } from "@/store/cart";
 import { api } from "@/lib/api";
 import { confirmationReference, isCompletedPurchase, rememberCompletedPurchase } from "@/lib/purchase-confirmation";
 import { browserCheckoutCoordinator, clearCompletedCheckoutAttempt } from "@/lib/checkout-flow";
+import { TicketRefundPanel } from "@/components/refunds/TicketRefundPanel";
 
 type ConfirmationItem = {
   ticketTypeId: string;
@@ -132,6 +133,7 @@ function SuccessPageContent() {
     useState<OrderConfirmation | null>(null);
 
   const [error, setError] = useState("");
+  const [refundCheckoutProof, setRefundCheckoutProof] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -178,6 +180,7 @@ function SuccessPageContent() {
 
             setConfirmation(data);
             setState("completed");
+            setRefundCheckoutProof(checkoutProof);
 
             clearCart();
 
@@ -492,6 +495,9 @@ function SuccessPageContent() {
             </Link>
           </div>
         </div>
+
+        {process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && refundCheckoutProof &&
+          <TicketRefundPanel orderId={confirmation.orderId} checkoutProof={refundCheckoutProof} />}
 
         <div className="mt-12 text-center">
           <Link

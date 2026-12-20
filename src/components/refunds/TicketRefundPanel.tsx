@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { api } from "@/lib/api";
 
 type Option = { ticketId: string; orderId: string; eventName: string; paidMinor: string; currency: string; voluntaryAvailable: boolean };
@@ -111,6 +112,7 @@ export function TicketRefundPanel({ token, orderId, checkoutProof }: { token?: s
         </ol>
       </div>}
       <button type="button" onClick={() => void refresh()} className="rounded-full border border-white/20 px-4 py-2">Actualizar estado</button>
+      <p><Link href="/refunds/follow-up" className="text-primary underline">Consultar esta solicitud después desde el correo de compra</Link></p>
     </div>}
   </section>;
 }

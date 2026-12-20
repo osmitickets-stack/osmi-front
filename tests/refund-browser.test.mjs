@@ -61,7 +61,7 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
   const ticketID = "33333333-3333-4333-8333-333333333333";
   const orderID = "44444444-4444-4444-8444-444444444444";
   const folio = "55555555-5555-4555-8555-555555555555";
-  let submits = 0, approvals = 0, processes = 0, resolutions = 0;
+  let submits = 0, approvals = 0, processes = 0, resolutions = 0, guestStarts = 0, guestVerifies = 0;
   let externalResolved = false;
   let refundStatus = "requested";
   const receipt = () => ({ folio, orderId: orderID, status: refundStatus, reasonCode: "voluntary",
@@ -97,6 +97,16 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
       assert.equal(typeof submitted.explanation, "string");
       resolutions++; externalResolved = true; res.end("{}"); return;
     }
+    if (req.url === "/v1/refund-requests/guest-access/start" && req.method === "POST") {
+      guestStarts++; res.end("{}"); return;
+    }
+    if (req.url === "/v1/refund-requests/guest-access/verify" && req.method === "POST") {
+      let body = ""; for await (const part of req) body += part;
+      const submitted = JSON.parse(body);
+      guestVerifies++;
+      if (submitted.folio !== folio || submitted.code !== "synthetic-code") { res.statusCode = 404; res.end("{}"); return; }
+      res.end('{"accessToken":"synthetic-scoped-token"}'); return;
+    }
     if (req.url === "/v1/refund-eligible-tickets" && auth === `Bearer ${buyerToken}` && req.method === "POST") {
       res.end(JSON.stringify({ tickets: [{ ticketId: ticketID, orderId: orderID, eventName: "Evento sintético",
         paidMinor: "1000", currency: "MXN", voluntaryAvailable: true }] })); return;
@@ -111,9 +121,12 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
       submits++;
       res.end(JSON.stringify(receipt())); return;
     }
-    if (req.url === `/v1/refund-requests/${folio}/status` && req.method === "POST" &&
-        (auth === `Bearer ${buyerToken}` || auth === `Bearer ${adminToken}`)) {
-      res.end(JSON.stringify(receipt())); return;
+    if (req.url === `/v1/refund-requests/${folio}/status` && req.method === "POST") {
+      let body = ""; for await (const part of req) body += part;
+      const submitted = JSON.parse(body || "{}");
+      if (auth === `Bearer ${buyerToken}` || auth === `Bearer ${adminToken}` ||
+          submitted.guest_access_token === "synthetic-scoped-token") { res.end(JSON.stringify(receipt())); return; }
+      res.statusCode = 404; res.end("{}"); return;
     }
     if (req.url === `/v1/refund-requests/${folio}/approve` && auth === `Bearer ${adminToken}` && req.method === "POST") {
       approvals++; refundStatus = "approved"; res.end(JSON.stringify(receipt())); return;
@@ -183,6 +196,28 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
     await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Verificar y conciliar boletos'))?.click()");
     await until(page, "document.body?.innerText?.includes('Excepciones financieras sin boleto identificado: 0')");
     assert.equal(resolutions, 1, "manual case was submitted more than once");
+    await page.send("Network.deleteCookies", { name: "token", url: `http://127.0.0.1:${frontPort}/` });
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${frontPort}/refunds/follow-up` });
+    await until(page, "document.body?.innerText?.includes('Seguimiento de tu devolución')");
+    await sleep(1000);
+    assert.equal(await page.eval(`document.body?.innerText?.includes('${ticketID}')`), false, "folio alone exposed a ticket");
+    await until(page, "document.querySelectorAll('main section form input').length === 2");
+    await page.eval("document.querySelectorAll('main section form input')[0]?.focus()");
+    await page.send("Input.insertText", { text: folio });
+    await until(page, `document.querySelectorAll('main section form input')[0]?.value === '${folio}'`);
+    await page.eval("document.querySelectorAll('main section form input')[1]?.focus()");
+    await page.send("Input.insertText", { text: "guest@example.invalid" });
+    await until(page, "document.querySelectorAll('main section form input')[1]?.value === 'guest@example.invalid'");
+    await page.eval("document.querySelector('main section form button')?.click()");
+    await until(page, "document.body?.innerText?.includes('recibirás un código')");
+    assert.equal(guestStarts, 1);
+    assert.equal(await page.eval(`document.body?.innerText?.includes('${ticketID}')`), false, "email plus folio exposed a ticket");
+    await page.eval("document.querySelector('main section form input')?.focus()");
+    await page.send("Input.insertText", { text: "synthetic-code" });
+    await page.eval("document.querySelector('main section form button')?.click()");
+    await until(page, `document.body?.innerText?.includes('${ticketID}')`);
+    assert.equal(guestVerifies, 1);
+    assert.equal(await page.eval("location.href.includes('synthetic-scoped-token')"), false, "guest token entered URL history");
   } finally {
     if (browser) await Promise.race([browser.send("Browser.close").catch(() => {}), sleep(500)]);
     page?.close(); browser?.close(); edge?.kill(); front.kill();
