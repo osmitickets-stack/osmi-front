@@ -11,10 +11,13 @@ type Receipt = {
 };
 
 type Queue = {
-  requests: Array<{ folio: string; orderId: string; status: string; requestedMinor: string; currency: string; ticketCount: number; requestedAt: string; processingAt?: string }>;
-  exceptions: Array<{ providerRefundId: string; orderId: string; providerStatus: string; amountMinor: string; currency: string; createdAt: string }>;
+  requests: Array<{ folio: string; orderId: string; status: string; requestedMinor: string; currency: string; ticketCount: number; requestedAt: string; processingAt?: string; reviewOwner?: string; reviewDueAt?: string; reviewOverdue?: boolean }>;
+  exceptions: Array<{ providerRefundId: string; orderId: string; providerStatus: string; amountMinor: string; currency: string; createdAt: string; reviewOwner?: string; reviewDueAt?: string; reviewOverdue?: boolean }>;
   nextRequestPage: number;
   nextExceptionPage: number;
+  openReviewCases: string;
+  overdueReviewCases: string;
+  unassignedReviewCases: string;
 };
 
 // Embedded in the existing admin page; API rechecks active superuser status.
@@ -90,6 +93,19 @@ export function RefundAdminPanel({ token }: { token: string }) {
       setError("El resultado financiero necesita conciliación. Consulta el folio y el proveedor antes de otra acción.");
     } finally { setBusy(false); }
   }
+  async function resolveLinked() {
+    if (!receipt || !["processing", "review_required"].includes(receipt.status) || busy ||
+        explanation.trim().length < 10 ||
+        !window.confirm("Esta operación solo consultará el estado de Stripe. Si no hay resultado concluyente, los QR seguirán protegidos.")) return;
+    setBusy(true); setError("");
+    try {
+      setReceipt(await api.post<Receipt>(`/v1/refund-requests/${encodeURIComponent(receipt.folio)}/resolve`,
+        { explanation: explanation.trim() }, token, { cache: "no-store" }));
+      setExplanation("");
+      await loadQueue();
+    } catch { setError("El proveedor aún no permite una conciliación segura. El caso conserva su responsable y los QR protegidos."); }
+    finally { setBusy(false); }
+  }
   return <section className="glass-card mt-8 p-6" aria-label="Gestión de reembolsos">
     <h2 className="text-xl font-bold">Solicitudes de devolución</h2>
     <p className="mt-2 text-sm text-muted">Consulta un folio y verifica los boletos e importes antes de decidir. Aprobar no devuelve dinero todavía.</p>
@@ -97,13 +113,15 @@ export function RefundAdminPanel({ token }: { token: string }) {
       <button type="button" onClick={() => void loadQueue()} className="rounded-full border border-white/20 px-4 py-2">Actualizar bandeja</button>
       {queueError && <p role="alert">{queueError}</p>}
       {queue && <>
+        <p role="status">Casos financieros abiertos: {queue.openReviewCases ?? "0"}. Vencidos: {queue.overdueReviewCases ?? "0"}. Sin administrador asignado: {queue.unassignedReviewCases ?? "0"}.</p>
         <p>Página {queuePage}. Solicitudes abiertas: {queue.requests.length}{queue.nextRequestPage ? " (hay más páginas)" : ""}. Excepciones financieras sin boleto identificado: {queue.exceptions.length}{queue.nextExceptionPage ? " (hay más páginas)" : ""}.</p>
         <ul>{queue.requests.map((item) => <li key={item.folio} className="py-1">
           <button type="button" onClick={() => { setFolio(item.folio); setReceipt(null); }} className="underline">{item.folio}</button>
           {` · ${item.status} · ${item.ticketCount} boleto(s) · ${item.requestedMinor} centavos ${item.currency}`}
+          {item.status === "review_required" && <span role="alert"> · {item.reviewOwner ?? "Equipo administrador"} · límite {item.reviewDueAt ?? "pendiente"}{item.reviewOverdue ? " · vencido" : ""}</span>}
         </li>)}</ul>
         {queue.exceptions.length > 0 && <div role="alert"><strong>Revisión financiera requerida:</strong><ul>
-          {queue.exceptions.map((item) => <li key={item.providerRefundId}>{item.providerRefundId} · pedido {item.orderId} · {item.providerStatus} · {item.amountMinor} centavos {item.currency}. Conciliar sin asignar boletos por importe.
+          {queue.exceptions.map((item) => <li key={item.providerRefundId}>{item.providerRefundId} · pedido {item.orderId} · {item.providerStatus} · {item.amountMinor} centavos {item.currency}. Conciliar sin asignar boletos por importe. Responsable: {item.reviewOwner ?? "Equipo administrador"}. Límite: {item.reviewDueAt ?? "pendiente"}{item.reviewOverdue ? " · vencido" : ""}.
             <button type="button" onClick={() => setExternalRefundId(item.providerRefundId)} className="ml-2 underline">Revisar caso</button>
           </li>)}
         </ul></div>}
@@ -150,6 +168,14 @@ export function RefundAdminPanel({ token }: { token: string }) {
       {receipt.status === "approved" && <div className="pt-2">
         <button type="button" disabled={busy} onClick={() => void processApproved()} className="rounded-full border border-amber-400 px-4 py-2">Procesar devolución aprobada</button>
         <p className="mt-2 text-xs text-muted">Si la respuesta es incierta, el boleto queda protegido hasta conciliar el resultado financiero.</p>
+      </div>}
+      {["processing", "review_required"].includes(receipt.status) && <div className="space-y-2 rounded-lg border border-amber-400 p-3">
+        <p>Resultado financiero en revisión. Consulta Stripe antes de liberar el acceso de cualquier boleto.</p>
+        <label className="block">Motivo y evidencia de la revisión
+          <textarea value={explanation} onChange={(event) => setExplanation(event.target.value)} className="mt-1 block w-full rounded-lg bg-black/30 p-2" />
+        </label>
+        <button type="button" disabled={busy || explanation.trim().length < 10} onClick={() => void resolveLinked()}
+          className="rounded-full border border-amber-400 px-4 py-2">Consultar proveedor y conciliar</button>
       </div>}
     </div>}
   </section>;

@@ -61,7 +61,7 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
   const ticketID = "33333333-3333-4333-8333-333333333333";
   const orderID = "44444444-4444-4444-8444-444444444444";
   const folio = "55555555-5555-4555-8555-555555555555";
-  let submits = 0, approvals = 0, processes = 0, resolutions = 0, guestStarts = 0, guestVerifies = 0;
+  let submits = 0, approvals = 0, processes = 0, resolutions = 0, linkedReviews = 0, guestStarts = 0, guestVerifies = 0;
   let externalResolved = false;
   let refundStatus = "requested";
   const receipt = () => ({ folio, orderId: orderID, status: refundStatus, reasonCode: "voluntary",
@@ -85,9 +85,13 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
     if (req.url === "/v1/organizers" && auth === `Bearer ${adminToken}`) { res.end('{"organizers":[]}'); return; }
     if (req.url === "/v1/refund-requests/queue" && auth === `Bearer ${adminToken}` && req.method === "POST") {
       res.end(JSON.stringify({ requests: [{ folio, orderId: orderID, status: refundStatus,
-        requestedMinor: "1000", currency: "MXN", ticketCount: 1, requestedAt: "2026-12-18T00:00:00Z" }],
+        requestedMinor: "1000", currency: "MXN", ticketCount: 1, requestedAt: "2026-12-18T00:00:00Z",
+        reviewOwner: "Administrador asignado", reviewDueAt: "2026-12-18T01:00:00Z", reviewOverdue: true }],
         exceptions: externalResolved ? [] : [{ providerRefundId: "re_synthetic", orderId: orderID, providerStatus: "succeeded",
-          amountMinor: "500", currency: "MXN", createdAt: "2026-12-18T00:00:00Z" }] })); return;
+          amountMinor: "500", currency: "MXN", createdAt: "2026-12-18T00:00:00Z",
+          reviewOwner: "Equipo administrador", reviewDueAt: "2026-12-18T01:00:00Z", reviewOverdue: true }],
+        openReviewCases: externalResolved ? "0" : "1", overdueReviewCases: externalResolved ? "0" : "1",
+        unassignedReviewCases: externalResolved ? "0" : "1" })); return;
     }
     if (req.url === "/v1/refund-requests/external/resolve" && auth === `Bearer ${adminToken}` && req.method === "POST") {
       let body = ""; for await (const part of req) body += part;
@@ -132,7 +136,10 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
       approvals++; refundStatus = "approved"; res.end(JSON.stringify(receipt())); return;
     }
     if (req.url === `/v1/refund-requests/${folio}/process` && auth === `Bearer ${adminToken}` && req.method === "POST") {
-      processes++; res.statusCode = 503; res.end('{"message":"outcome uncertain"}'); return;
+      processes++; refundStatus = "processing"; res.statusCode = 503; res.end('{"message":"outcome uncertain"}'); return;
+    }
+    if (req.url === `/v1/refund-requests/${folio}/resolve` && auth === `Bearer ${adminToken}` && req.method === "POST") {
+      linkedReviews++; res.statusCode = 409; res.end('{"message":"provider outcome still unknown"}'); return;
     }
     res.statusCode = 404; res.end("{}");
   });
@@ -181,6 +188,7 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
     await until(page, "document.body?.innerText?.includes('Solicitudes de devolución')");
     await until(page, "document.body?.innerText?.includes('re_synthetic')");
     assert.equal(await page.eval("document.body?.innerText?.includes('Excepciones financieras sin boleto identificado: 1')"), true);
+    assert.equal(await page.eval("document.body?.innerText?.includes('Casos financieros abiertos: 1. Vencidos: 1. Sin administrador asignado: 1.')"), true);
     await page.eval(`document.querySelector('[aria-label="Bandeja de reembolsos"] button.underline')?.click()`);
     await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Consultar'))?.click()");
     await until(page, "document.body?.innerText?.includes('Aprobar sin procesar')");
@@ -190,6 +198,13 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
     await until(page, "document.body?.innerText?.includes('resultado financiero necesita conciliación')");
     assert.equal(approvals, 1);
     assert.equal(processes, 1, "uncertain provider response caused a blind retry");
+    await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Consultar'))?.click()");
+    await until(page, "document.body?.innerText?.includes('Consultar proveedor y conciliar')");
+    await page.eval("var field=[...document.querySelectorAll('textarea')].find(x=>x.closest('label')?.textContent?.includes('Motivo y evidencia')); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'Synthetic provider check'); field.dispatchEvent(new Event('input',{bubbles:true}))");
+    await page.eval("window.confirm=()=>true; [...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Consultar proveedor y conciliar'))?.click()");
+    await until(page, "document.body?.innerText?.includes('El proveedor aún no permite una conciliación segura')");
+    assert.equal(linkedReviews, 1);
+    assert.equal(processes, 1, "manual provider inspection created another refund");
     await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Revisar caso'))?.click()");
     await until(page, "document.querySelector('[aria-label=\"Conciliación externa\"]') !== null");
     await page.eval(`var inputs=document.querySelectorAll('[aria-label="Conciliación externa"] textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(inputs[0],'${ticketID}'); inputs[0].dispatchEvent(new Event('input',{bubbles:true})); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(inputs[1],'Synthetic verified provider record'); inputs[1].dispatchEvent(new Event('input',{bubbles:true}))`);
@@ -212,11 +227,21 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
     await until(page, "document.body?.innerText?.includes('recibirás un código')");
     assert.equal(guestStarts, 1);
     assert.equal(await page.eval(`document.body?.innerText?.includes('${ticketID}')`), false, "email plus folio exposed a ticket");
+    for (const invalidCode of ["wrong-code", "expired-code", "used-code"]) {
+      const before = guestVerifies;
+      await page.eval("document.querySelector('main section form input')?.focus()");
+      await page.send("Input.insertText", { text: invalidCode });
+      await page.eval("document.querySelector('main section form button')?.click()");
+      for (let i = 0; i < 100 && guestVerifies === before; i++) await sleep(20);
+      assert.equal(guestVerifies, before + 1, `${invalidCode} did not reach the isolated verifier`);
+      await until(page, "document.body?.innerText?.includes('El código no es válido o ha vencido')");
+      assert.equal(await page.eval(`document.body?.innerText?.includes('${ticketID}')`), false, `${invalidCode} exposed a ticket`);
+    }
     await page.eval("document.querySelector('main section form input')?.focus()");
     await page.send("Input.insertText", { text: "synthetic-code" });
     await page.eval("document.querySelector('main section form button')?.click()");
     await until(page, `document.body?.innerText?.includes('${ticketID}')`);
-    assert.equal(guestVerifies, 1);
+    assert.equal(guestVerifies, 4);
     assert.equal(await page.eval("location.href.includes('synthetic-scoped-token')"), false, "guest token entered URL history");
   } finally {
     if (browser) await Promise.race([browser.send("Browser.close").catch(() => {}), sleep(500)]);
