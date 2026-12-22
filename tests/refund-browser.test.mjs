@@ -62,7 +62,7 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
   const orderID = "44444444-4444-4444-8444-444444444444";
   const folio = "55555555-5555-4555-8555-555555555555";
   let submits = 0, approvals = 0, processes = 0, resolutions = 0, linkedReviews = 0, guestStarts = 0, guestVerifies = 0;
-  let externalResolved = false;
+  let externalResolved = false, externalClaimed = false;
   let refundStatus = "requested";
   const receipt = () => ({ folio, orderId: orderID, status: refundStatus, reasonCode: "voluntary",
     requestedMinor: "1000", approvedMinor: refundStatus === "requested" ? "0" : "1000",
@@ -89,11 +89,19 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
         reviewOwner: "Administrador asignado", reviewDueAt: "2026-12-18T01:00:00Z", reviewOverdue: true }],
         exceptions: externalResolved ? [] : [{ providerRefundId: "re_synthetic", orderId: orderID, providerStatus: "succeeded",
           amountMinor: "500", currency: "MXN", createdAt: "2026-12-18T00:00:00Z",
-          reviewOwner: "Equipo administrador", reviewDueAt: "2026-12-18T01:00:00Z", reviewOverdue: true }],
+          reviewOwner: externalClaimed ? "Administrador asignado" : "Equipo administrador", reviewDueAt: "2026-12-18T01:00:00Z", reviewOverdue: true }],
         openReviewCases: externalResolved ? "0" : "1", overdueReviewCases: externalResolved ? "0" : "1",
-        unassignedReviewCases: externalResolved ? "0" : "1" })); return;
+        unassignedReviewCases: externalResolved || externalClaimed ? "0" : "1" })); return;
+    }
+    if (req.url === "/v1/refund-requests/external/claim" && auth === `Bearer ${adminToken}` && req.method === "POST") {
+      let body = ""; for await (const part of req) body += part;
+      const submitted = JSON.parse(body);
+      assert.equal(submitted.provider_refund_id, "re_synthetic");
+      assert.ok(submitted.reason.length >= 10);
+      externalClaimed = true; res.end("{}"); return;
     }
     if (req.url === "/v1/refund-requests/external/resolve" && auth === `Bearer ${adminToken}` && req.method === "POST") {
+      assert.equal(externalClaimed, true, "external case was resolved without an individual claim");
       let body = ""; for await (const part of req) body += part;
       const submitted = JSON.parse(body);
       assert.equal(submitted.provider_refund_id, "re_synthetic");
@@ -208,6 +216,9 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
     await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Revisar caso'))?.click()");
     await until(page, "document.querySelector('[aria-label=\"Conciliación externa\"]') !== null");
     await page.eval(`var inputs=document.querySelectorAll('[aria-label="Conciliación externa"] textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(inputs[0],'${ticketID}'); inputs[0].dispatchEvent(new Event('input',{bubbles:true})); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(inputs[1],'Synthetic verified provider record'); inputs[1].dispatchEvent(new Event('input',{bubbles:true}))`);
+    await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Asignarme este caso'))?.click()");
+    await until(page, "document.body?.innerText?.includes('Caso asignado a tu revisión')");
+    assert.equal(externalClaimed, true, "external case was not claimed by the administrator");
     await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent?.includes('Verificar y conciliar boletos'))?.click()");
     await until(page, "document.body?.innerText?.includes('Excepciones financieras sin boleto identificado: 0')");
     assert.equal(resolutions, 1, "manual case was submitted more than once");

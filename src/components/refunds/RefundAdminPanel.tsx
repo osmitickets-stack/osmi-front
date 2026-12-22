@@ -34,6 +34,7 @@ export function RefundAdminPanel({ token }: { token: string }) {
   const [externalRefundId, setExternalRefundId] = useState("");
   const [externalTicketIds, setExternalTicketIds] = useState("");
   const [externalExplanation, setExternalExplanation] = useState("");
+  const [assignmentMessage, setAssignmentMessage] = useState("");
   async function loadQueue(page = queuePage) {
     try {
       const result = await api.post<Queue>("/v1/refund-requests/queue", { page, page_size: 20 }, token, { cache: "no-store" });
@@ -59,6 +60,18 @@ export function RefundAdminPanel({ token }: { token: string }) {
       setExternalRefundId(""); setExternalTicketIds(""); setExternalExplanation("");
       await loadQueue();
     } catch { setError("No se pudo verificar o conciliar el reembolso. Los boletos siguen pendientes de revisión."); }
+    finally { setBusy(false); }
+  }
+  async function claimExternal() {
+    if (busy || !externalRefundId || externalExplanation.trim().length < 10) return;
+    setBusy(true); setError(""); setAssignmentMessage("");
+    try {
+      await api.post("/v1/refund-requests/external/claim", {
+        provider_refund_id: externalRefundId, reason: externalExplanation.trim(),
+      }, token, { cache: "no-store" });
+      setAssignmentMessage("Caso asignado a tu revisión. Identifica cada boleto antes de conciliar.");
+      await loadQueue();
+    } catch { setError("No se pudo asignar el caso. Puede estar a cargo de otro administrador o tu sesión ya no está autorizada."); }
     finally { setBusy(false); }
   }
   async function load() {
@@ -132,12 +145,15 @@ export function RefundAdminPanel({ token }: { token: string }) {
       </>}
       {externalRefundId && <div className="space-y-2 rounded-lg border border-amber-400 p-3" aria-label="Conciliación externa">
         <p>Reembolso del proveedor: {externalRefundId}. Verifica en el proveedor su estado, pedido e importe antes de continuar.</p>
+        {assignmentMessage && <p role="status">{assignmentMessage}</p>}
         <label className="block">IDs públicos de boletos afectados, separados por coma
           <textarea value={externalTicketIds} onChange={(event) => setExternalTicketIds(event.target.value)} className="mt-1 block w-full rounded-lg bg-black/30 p-2" />
         </label>
         <label className="block">Evidencia y motivo de la asociación
           <textarea value={externalExplanation} onChange={(event) => setExternalExplanation(event.target.value)} className="mt-1 block w-full rounded-lg bg-black/30 p-2" />
         </label>
+        <button type="button" disabled={busy || externalExplanation.trim().length < 10}
+          onClick={() => void claimExternal()} className="rounded-full border border-white/20 px-4 py-2">Asignarme este caso</button>
         <button type="button" disabled={busy || !externalTicketIds.trim() || externalExplanation.trim().length < 10}
           onClick={() => void resolveExternal()} className="rounded-full border border-amber-400 px-4 py-2">Verificar y conciliar boletos</button>
       </div>}
