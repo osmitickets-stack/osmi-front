@@ -93,8 +93,7 @@ export default function OrganizadorRegistroPage() {
         const userId = payload.user_id;
         // Cargar datos del usuario si es necesario
         fetchUserData(token);
-      } catch (e) {
-        console.error("Error al decodificar token:", e);
+      } catch {
       }
     }
   }, []);
@@ -114,8 +113,7 @@ export default function OrganizadorRegistroPage() {
           name: data.name || "",
         }));
       }
-    } catch (e) {
-      console.error("Error cargando datos del usuario:", e);
+    } catch {
     }
   };
 

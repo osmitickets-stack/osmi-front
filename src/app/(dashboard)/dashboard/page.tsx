@@ -52,8 +52,7 @@ export default function DashboardPage() {
         (t: UserTicket) => t.status === "sold" || t.status === "checked_in" || t.status === "used"
       );
       setTickets(filtered);
-    } catch (err) {
-      console.error("Error fetching tickets:", err);
+    } catch {
       setTicketsError("No pudimos cargar tus boletos. Vuelve a intentarlo; tus compras no se han modificado.");
     } finally {
       setLoading(false);

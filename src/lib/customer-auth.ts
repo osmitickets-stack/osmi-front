@@ -11,13 +11,23 @@ export class AccountCreatedLoginError extends Error {
   }
 }
 
-export async function registerCustomerAndLogin(client: AuthClient, input: Registration): Promise<string> {
-  const created = await client.post<{ role: string }>("/v1/users", {
+export async function startCustomerRegistration(client: AuthClient, input: Registration): Promise<void> {
+  const started = await client.post<{ status: string }>("/v1/users", {
     ...input,
     role: "customer",
   });
 
-  if (created?.role !== "customer") throw new AccountCreatedLoginError();
+  if (started?.status !== "verification_required") throw new Error("Registration unavailable");
+}
+
+export async function confirmCustomerRegistrationAndLogin(client: AuthClient, input: Registration, code: string): Promise<string | null> {
+  const created = await client.post<{ status: string; role?: string }>("/v1/users/confirm", {
+    email: input.email, code,
+  });
+
+  if (created?.status === "already_registered") return null;
+
+  if (created?.status !== "active" || created?.role !== "customer") throw new AccountCreatedLoginError();
 
   try {
     const result = await client.post<{ token: string; user?: { role?: string } }>("/v1/auth/login", {

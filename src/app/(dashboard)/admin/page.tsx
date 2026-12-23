@@ -36,8 +36,7 @@ export default function AdminPage() {
         const data = await res.json();
         setRequests(data.organizers || []);
       }
-    } catch (err) {
-      console.error("Error fetching requests:", err);
+    } catch {
     } finally {
       setLoading(false);
     }
