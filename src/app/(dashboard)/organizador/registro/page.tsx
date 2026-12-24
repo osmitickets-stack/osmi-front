@@ -84,38 +84,22 @@ export default function OrganizadorRegistroPage() {
   ];
 
   useEffect(() => {
-    // Verificar si el usuario ya está logueado
     const token = getCookie("token");
-    if (token) {
+    if (!token) return;
+    const controller = new AbortController();
+    void fetch(`${API_BASE_URL}/v1/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal,
+    }).then(async (res) => {
+      if (!res.ok) return;
+      const data = await res.json();
+      if (controller.signal.aborted) return;
       setIsLoggedIn(true);
-      try {
-        const payload = JSON.parse(atob(token.split(".")[1]));
-        const userId = payload.user_id;
-        // Cargar datos del usuario si es necesario
-        fetchUserData(token);
-      } catch {
-      }
-    }
+      setUserEmail(data.email || "");
+      setUserName(data.name || "");
+      setFormData(prev => ({ ...prev, email: data.email || "", name: data.name || "" }));
+    }).catch(() => {});
+    return () => controller.abort();
   }, []);
-
-  const fetchUserData = async (token: string) => {
-    try {
-      const res = await fetch(`${API_BASE_URL}/v1/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setUserEmail(data.email || "");
-        setUserName(data.name || "");
-        setFormData(prev => ({
-          ...prev,
-          email: data.email || "",
-          name: data.name || "",
-        }));
-      }
-    } catch {
-    }
-  };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -203,8 +187,7 @@ export default function OrganizadorRegistroPage() {
             router.push("/organizador");
           }, 2000);
         } else {
-          const err = await res.json();
-          setError(err.message || "Error al registrar como organizador");
+          setError("No se pudo enviar la solicitud de organizador. Revisa los datos e inténtalo de nuevo.");
         }
       } else {
         // Si no está logueado, primero registrar usuario y luego organizador
@@ -214,8 +197,8 @@ export default function OrganizadorRegistroPage() {
           router.push("/login");
         }, 2000);
       }
-    } catch (err: any) {
-      setError(err.message || "Error de conexión");
+    } catch {
+      setError("No se pudo completar la solicitud. Inténtalo de nuevo.");
     } finally {
       setLoading(false);
     }

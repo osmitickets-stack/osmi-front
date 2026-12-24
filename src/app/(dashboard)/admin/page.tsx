@@ -21,10 +21,6 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(true);
   const [refundToken, setRefundToken] = useState("");
 
-  useEffect(() => {
-    fetchRequests();
-  }, []);
-
   const fetchRequests = async () => {
     try {
       const token = getCookie("token");
@@ -41,6 +37,15 @@ export default function AdminPage() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const token = getCookie("token");
+    void fetch(`${API_BASE_URL}/v1/organizers`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal })
+      .then(async res => { if (!res.ok) return; const data = await res.json(); if (!controller.signal.aborted) { setRefundToken(token || ""); setRequests(data.organizers || []); } })
+      .catch(() => {}).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, []);
 
   const handleApprove = async (publicUuid: string) => {
     const token = getCookie("token");

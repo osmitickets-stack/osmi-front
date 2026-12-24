@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/Navbar";
@@ -98,15 +98,7 @@ export default function OrganizadorDashboardPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
 
-  useEffect(() => {
-    fetchOrganizerData();
-  }, []);
-
-  const fetchOrganizerData = async () => {
-    setLoading(true);
-    setError(null);
-    setEvents([]);
-    setStats({ total_events: 0, total_tickets_sold: 0, pending_events: 0, published_events: 0 });
+  const readOrganizerData = useCallback(async () => {
 
     try {
       const token = getCookie("token");
@@ -123,16 +115,14 @@ export default function OrganizadorDashboardPage() {
         }
       );
       if (!orgRes.ok) {
-        setError("No pudimos verificar tu perfil de organizador. Inténtalo de nuevo.");
-        return;
+        throw new Error("profile unavailable");
       }
       const orgData = await orgRes.json();
       const organizerIds = Array.isArray(orgData.organizers)
         ? orgData.organizers.map((org: { publicUuid?: unknown }) => org.publicUuid)
         : [];
       if (organizerIds.length === 0) {
-        setError("No tienes perfil de organizador. Regístrate primero.");
-        return;
+        throw new Error("profile unavailable");
       }
       if (organizerIds.some((id: unknown) => typeof id !== "string" || !id)) {
         throw new Error("invalid organizer response");
@@ -164,25 +154,38 @@ export default function OrganizadorDashboardPage() {
         }
       }
 
-      setEvents(eventsData);
+
 
       // Calcular estadísticas
       const published = eventsData.filter((e: Event) => e.status === "published" || e.status === "live");
       const pending = eventsData.filter((e: Event) => e.status === "pending");
       
-      setStats({
+      return { events: eventsData, stats: {
         total_events: eventsData.length,
         total_tickets_sold: eventsData.reduce((sum: number, e: Event) => sum + e.tickets_sold, 0),
         pending_events: pending.length,
         published_events: published.length,
-      });
+      } };
 
     } catch {
-      setError("No pudimos verificar tu perfil o cargar tus eventos. Inténtalo de nuevo.");
-    } finally {
-      setLoading(false);
+      throw new Error("organizer data unavailable");
     }
+  }, [router]);
+
+  const applyOrganizerData = useCallback((result: Awaited<ReturnType<typeof readOrganizerData>>) => {
+    if (result) { setEvents(result.events); setStats(result.stats); setError(null); }
+    setLoading(false);
+  }, []);
+  const failOrganizerData = () => {
+    setEvents([]); setStats({ total_events: 0, total_tickets_sold: 0, pending_events: 0, published_events: 0 });
+    setError("No pudimos verificar tu perfil o cargar tus eventos. Inténtalo de nuevo."); setLoading(false);
   };
+  const fetchOrganizerData = () => { setLoading(true); void readOrganizerData().then(applyOrganizerData).catch(failOrganizerData); };
+  useEffect(() => {
+    let active = true;
+    void readOrganizerData().then(result => { if (active) applyOrganizerData(result); }).catch(() => { if (active) failOrganizerData(); });
+    return () => { active = false; };
+  }, [readOrganizerData, applyOrganizerData]);
 
   const getStatusColor = (status: string) => {
     switch (status) {

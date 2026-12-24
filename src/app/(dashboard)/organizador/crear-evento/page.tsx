@@ -187,11 +187,10 @@ export default function CrearEventoPage() {
           router.push(`/organizador/eventos/${data.public_id || data.publicId || data.id}`);
         }, 1500);
       } else {
-        const err = await res.json();
-        setError(err.message || "Error al crear el evento");
+        setError("No se pudo crear el evento. Revisa los datos e inténtalo de nuevo.");
       }
-    } catch (err: any) {
-      setError(err.message || "Error de conexión");
+    } catch {
+      setError("No se pudo completar la solicitud. Inténtalo de nuevo.");
     } finally {
       setLoading(false);
     }

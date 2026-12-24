@@ -47,7 +47,17 @@ export function RefundAdminPanel({ token }: { token: string }) {
       setQueueError("No se pudo consultar la bandeja de reembolsos.");
     }
   }
-  useEffect(() => { void loadQueue(); }, [token]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.post<Queue>("/v1/refund-requests/queue", { page: 1, page_size: 20 }, token, { cache: "no-store", signal: controller.signal }).then(result => {
+      if (controller.signal.aborted) return;
+      setQueue({ ...result, requests: result.requests ?? [], exceptions: result.exceptions ?? [], nextRequestPage: result.nextRequestPage ?? 0, nextExceptionPage: result.nextExceptionPage ?? 0 });
+      setQueuePage(1); setQueueError("");
+    }).catch(() => {
+      if (!controller.signal.aborted) { setQueue(null); setQueueError("No se pudo consultar la bandeja de reembolsos."); }
+    });
+    return () => controller.abort();
+  }, [token]);
   async function resolveExternal() {
     const ticketIds = externalTicketIds.split(/[\s,]+/).map((value) => value.trim()).filter(Boolean);
     if (busy || !externalRefundId || ticketIds.length === 0 || externalExplanation.trim().length < 10 ||

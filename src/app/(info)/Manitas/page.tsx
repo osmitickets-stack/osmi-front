@@ -449,9 +449,9 @@ export default function ManitasPage() {
             </div>
             
             <blockquote className="text-3xl md:text-5xl font-bold text-white leading-tight">
-              "Tu vehículo en las mejores Manitas. <br />
+              &quot;Tu vehículo en las mejores Manitas. <br />
               <span className="bg-gradient-to-r from-blue-400 via-orange-400 to-blue-400 bg-clip-text text-transparent">
-                Confianza que se siente."
+                Confianza que se siente.&quot;
               </span>
             </blockquote>
             

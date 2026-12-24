@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   Elements,
@@ -55,8 +55,12 @@ function CheckoutInfoStep({
   onReviewAttempt: (() => void) | null;
 }) {
   const { tickets } = useCartStore();
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
+  const storedEmail = useSyncExternalStore(subscribeCheckoutStorage, () => sessionStorage.getItem("osmi_checkout_email") || "", () => "");
+  const storedName = useSyncExternalStore(subscribeCheckoutStorage, () => sessionStorage.getItem("osmi_checkout_name") || "", () => "");
+  const [emailInput, setEmail] = useState<string | null>(null);
+  const [nameInput, setName] = useState<string | null>(null);
+  const email = emailInput ?? storedEmail;
+  const name = nameInput ?? storedName;
   const [emailError, setEmailError] = useState("");
   const [nameError, setNameError] = useState("");
   const [focusedField, setFocusedField] = useState<"name" | "email" | null>(null);
@@ -65,10 +69,7 @@ function CheckoutInfoStep({
     // Contact details belong to this checkout tab, not persistent shared storage.
     localStorage.removeItem("osmi_checkout_email");
     localStorage.removeItem("osmi_checkout_name");
-    const savedEmail = sessionStorage.getItem("osmi_checkout_email") || "";
-    const savedName = sessionStorage.getItem("osmi_checkout_name") || "";
-    setEmail(savedEmail);
-    setName(savedName);
+
   }, []);
 
   const total = tickets.reduce((sum, t) => sum + t.price * t.quantity, 0);
@@ -720,4 +721,9 @@ export default function CheckoutPage() {
       <Footer />
     </div>
   );
+}
+
+function subscribeCheckoutStorage(notify: () => void) {
+  window.addEventListener("storage", notify);
+  return () => window.removeEventListener("storage", notify);
 }

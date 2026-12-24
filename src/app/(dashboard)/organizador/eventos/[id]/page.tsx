@@ -73,7 +73,7 @@ export default function OrganizerEventPage() {
   const [error, setError] = useState("");
   const [form, setForm] = useState({ name: "", description: "", shortDescription: "", startDate: "", endDate: "" });
 
-  const load = useCallback(async () => {
+  const readCurrentEvent = useCallback(async () => {
     const token = cookie("token");
     if (!token) { router.replace("/login"); return; }
     try {
@@ -83,7 +83,6 @@ export default function OrganizerEventPage() {
       if (!profile.ok) throw new Error("organizer profile unavailable");
       const own = await profile.json();
       if (!Array.isArray(own.organizers) || own.organizers.length === 0) {
-        setEvent(null);
         router.replace("/dashboard");
         return;
       }
@@ -92,27 +91,24 @@ export default function OrganizerEventPage() {
       if (!response.ok) throw new Error("event unavailable");
       const current = readEvent(await response.json());
       if (current.publicId !== eventId) throw new Error("event mismatch");
-      setEvent(current);
-      setForm({
-        name: current.name,
-        description: current.description,
-        shortDescription: current.shortDescription,
-        startDate: dateForInput(current.startDate),
-        endDate: dateForInput(current.endDate),
-      });
-      setError("");
-    } catch {
-      setEvent(null);
-      setError("No pudimos cargar el evento. Inténtalo de nuevo.");
-    }
+      return current;
+    } catch { throw new Error("event unavailable"); }
   }, [eventId, router]);
-
+  const applyEvent = (current: EventView | undefined) => {
+    if (!current) { setEvent(null); return; }
+    setEvent(current);
+    setForm({ name: current.name, description: current.description, shortDescription: current.shortDescription, startDate: dateForInput(current.startDate), endDate: dateForInput(current.endDate) });
+    setError("");
+  };
+  const failEvent = () => { setEvent(null); setError("No pudimos cargar el evento. Inténtalo de nuevo."); };
+  const load = () => readCurrentEvent().then(applyEvent).catch(failEvent);
   useEffect(() => {
-    void load();
-    const onFocus = () => { void load(); };
+    let active = true;
+    const onFocus = () => { void readCurrentEvent().then(value => { if (active) applyEvent(value); }).catch(() => { if (active) failEvent(); }); };
+    void readCurrentEvent().then(value => { if (active) applyEvent(value); }).catch(() => { if (active) failEvent(); });
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [load]);
+    return () => { active = false; window.removeEventListener("focus", onFocus); };
+  }, [readCurrentEvent]);
 
   const save = async () => {
     if (!event || busy) return;
