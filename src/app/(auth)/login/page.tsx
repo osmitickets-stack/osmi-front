@@ -2,12 +2,10 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, LockKeyhole, Mail, Sparkles, Ticket } from "lucide-react";
 import { api } from "@/lib/api";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -21,9 +19,12 @@ export default function LoginPage() {
     setError("");
     try {
       const result = await api.post<{ token: string }>("/v1/auth/login", { email, password });
+      if (typeof result?.token !== "string" || !result.token) {
+        throw new Error("Login response without token");
+      }
       const maxAge = rememberMe ? 60 * 60 * 24 * 30 : 60 * 60 * 24;
       document.cookie = `token=${result.token}; path=/; max-age=${maxAge}; SameSite=Lax`;
-      router.push("/dashboard");
+      window.location.replace("/dashboard");
     } catch {
       setError("No pudimos iniciar sesión. Revisa tu correo y contraseña e inténtalo de nuevo.");
     } finally {
@@ -71,7 +72,7 @@ export default function LoginPage() {
           <p className="mt-8 text-center text-sm text-muted">¿Aún no tienes cuenta? <Link href="/register" className="font-bold text-[#ff80e7] underline-offset-4 hover:underline">Crea una cuenta</Link></p>
         </main>
         <div className="flex flex-wrap justify-center gap-x-6 gap-y-2 border-t border-white/10 pt-5 text-xs text-muted">
-          <Link href="/ayuda" className="hover:text-white">Ayuda</Link><Link href="/docs/privacidad.pdf" className="hover:text-white">Privacidad</Link><Link href="/docs/terminos.pdf" className="hover:text-white">Términos</Link>
+          <Link href="/ayuda" className="hover:text-white">Ayuda</Link><a href="/docs/privacidad.pdf" className="hover:text-white">Privacidad</a><a href="/docs/terminos.pdf" className="hover:text-white">Términos</a>
         </div>
       </div>
     </div>

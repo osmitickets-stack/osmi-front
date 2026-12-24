@@ -6,20 +6,33 @@ export const API_BASE_URL = (
 
 interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
-  body?: any;
+  body?: unknown;
   token?: string;
   signal?: AbortSignal;
   cache?: RequestCache;
 }
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
     super(message);
     this.name = "ApiError";
+    this.status = status;
   }
 }
 
-async function request<T = any>(endpoint: string, options: RequestOptions = {}): Promise<T> {
+function publicErrorMessage(status: number): string {
+  if (status === 400 || status === 422) return "Revisa los datos e inténtalo de nuevo.";
+  if (status === 401) return "Inicia sesión para continuar.";
+  if (status === 403) return "No tienes permiso para realizar esta acción.";
+  if (status === 404) return "No encontramos lo que solicitaste.";
+  if (status === 409) return "La solicitud entra en conflicto con un registro existente.";
+  if (status === 429) return "Hay demasiadas solicitudes. Espera un momento e inténtalo de nuevo.";
+  return "No pudimos completar la solicitud. Inténtalo de nuevo más tarde.";
+}
+
+async function request<T = unknown>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const { method = "GET", body, token, signal, cache } = options;
   const url = `${API_BASE_URL}${endpoint}`;
 
@@ -40,9 +53,8 @@ async function request<T = any>(endpoint: string, options: RequestOptions = {}):
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
-    console.error(`❌ API Error [${method} ${endpoint}]:`, response.status, errorText);
-    throw new ApiError(response.status, `API Error ${response.status}: ${errorText}`);
+    // La respuesta puede contener datos internos o de terceros. No se muestra ni se registra.
+    throw new ApiError(response.status, publicErrorMessage(response.status));
   }
 
   if (response.status === 204) {
@@ -54,16 +66,16 @@ async function request<T = any>(endpoint: string, options: RequestOptions = {}):
 }
 
 export const api = {
-  get: <T = any>(endpoint: string, token?: string, options?: Pick<RequestOptions, "signal" | "cache">) =>
+  get: <T = unknown>(endpoint: string, token?: string, options?: Pick<RequestOptions, "signal" | "cache">) =>
     request<T>(endpoint, { method: "GET", token, ...options }),
 
-  post: <T = any>(endpoint: string, body?: any, token?: string, options?: Pick<RequestOptions, "signal" | "cache">) =>
+  post: <T = unknown>(endpoint: string, body?: unknown, token?: string, options?: Pick<RequestOptions, "signal" | "cache">) =>
     request<T>(endpoint, { method: "POST", body, token, ...options }),
 
-  patch: <T = any>(endpoint: string, body?: any, token?: string) =>
+  patch: <T = unknown>(endpoint: string, body?: unknown, token?: string) =>
     request<T>(endpoint, { method: "PATCH", body, token }),
 
-  delete: <T = any>(endpoint: string, token?: string) =>
+  delete: <T = unknown>(endpoint: string, token?: string) =>
     request<T>(endpoint, { method: "DELETE", token }),
 };
 

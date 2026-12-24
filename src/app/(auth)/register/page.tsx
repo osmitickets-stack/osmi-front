@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { AccountCreatedLoginError, confirmCustomerRegistrationAndLogin, startCustomerRegistration } from "@/lib/customer-auth";
 import { 
   Lock, 
   Mail, 
@@ -14,17 +14,18 @@ import {
   CheckCircle,
   AlertCircle,
   Shield,
-  XCircle,
-  Sparkles
+  XCircle
 } from "lucide-react";
 
 export default function RegisterPage() {
-  const router = useRouter();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
+  const [registrationComplete, setRegistrationComplete] = useState(false);
+  const [verificationPending, setVerificationPending] = useState(false);
+  const [verificationCode, setVerificationCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -77,6 +78,7 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (registrationComplete || loading) return;
     
     // Marcar todos los campos como tocados
     setTouched({
@@ -92,25 +94,39 @@ export default function RegisterPage() {
     setError("");
 
     try {
-      await api.post("/v1/users", {
-        name,
-        email,
-        password,
-        role: "customer",
-      });
-
-      // Auto-login
-      const res = await api.post<{ token: string }>("/v1/auth/login", {
-        email,
-        password,
-      });
-      document.cookie = `token=${res.token}; path=/; max-age=${60 * 60 * 24 * 30}; SameSite=Lax`;
-      router.push("/dashboard");
-    } catch (err: any) {
-      setError(err.message || "Error al registrarse");
+      await startCustomerRegistration(api, { name, email, password });
+      setVerificationPending(true);
+    } catch {
+      setError("No pudimos iniciar el registro. Revisa los datos o inténtalo más tarde.");
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loading || registrationComplete || !verificationPending) return;
+    setLoading(true);
+    setError("");
+    try {
+      const token = await confirmCustomerRegistrationAndLogin(api, { name, email, password }, verificationCode.trim());
+      setPassword(""); setConfirmPassword(""); setVerificationCode("");
+      if (token === null) {
+        setRegistrationComplete(true);
+        setError("Este correo ya tiene una cuenta. Puedes iniciar sesión con tu contraseña.");
+        return;
+      }
+      document.cookie = `token=${token}; path=/; max-age=${60 * 60 * 24 * 30}; SameSite=Lax`;
+      window.location.replace("/dashboard");
+    } catch (error) {
+      if (error instanceof AccountCreatedLoginError) {
+        setRegistrationComplete(true);
+        setPassword(""); setConfirmPassword(""); setVerificationCode("");
+        setError("Correo verificado. Inicia sesión para entrar a tu cuenta.");
+      } else {
+        setError("El código no está disponible o caducó. Solicita otro código si es necesario.");
+      }
+    } finally { setLoading(false); }
   };
 
   const handleBlur = (field: "name" | "email" | "password" | "confirm") => {
@@ -184,12 +200,12 @@ export default function RegisterPage() {
           {error && (
             <div className="flex items-start gap-3 bg-danger/10 border border-danger/20 rounded-2xl px-4 py-3 animate-fade-in">
               <AlertCircle size={18} className="text-danger flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-danger">{error}</p>
+              <p className="text-sm text-danger">{error} <Link href="/login" className="font-semibold underline">Iniciar sesión</Link></p>
             </div>
           )}
 
           {/* ==================== FORMULARIO ==================== */}
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {!verificationPending && <form onSubmit={handleSubmit} className="space-y-4">
             
             {/* Nombre */}
             <div>
@@ -381,7 +397,7 @@ export default function RegisterPage() {
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={loading || !allValid}
+              disabled={loading || !allValid || registrationComplete}
               className="group relative w-full h-12 rounded-2xl bg-gradient-to-r from-secondary to-primary text-sm font-bold text-white overflow-hidden transition-all duration-300 hover:shadow-2xl hover:shadow-secondary/30 disabled:opacity-50 disabled:cursor-not-allowed mt-2"
             >
               <span className="absolute inset-0 bg-gradient-to-r from-primary to-secondary opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
@@ -403,6 +419,22 @@ export default function RegisterPage() {
               </span>
             </button>
           </form>
+          }
+          {verificationPending && !registrationComplete && <form onSubmit={handleConfirm} className="space-y-4">
+            <p className="text-sm text-muted">Si el correo puede recibir mensajes, enviamos un código de 15 minutos. Revisa también spam. Si ya tienes cuenta, puedes iniciar sesión.</p>
+            <label htmlFor="registration-code" className="block text-sm text-muted">Código de verificación</label>
+            <input id="registration-code" type="text" autoComplete="one-time-code" required value={verificationCode}
+              onChange={(e) => setVerificationCode(e.target.value)}
+              className="w-full h-12 rounded-2xl border border-white/20 bg-white/[0.03] px-4 text-foreground" />
+            <button type="submit" disabled={loading || verificationCode.trim().length !== 43}
+              className="w-full h-12 rounded-2xl bg-primary text-white font-bold disabled:opacity-50">Verificar correo</button>
+            <button type="button" disabled={loading} onClick={async () => {
+              setLoading(true); setError("");
+              try { await startCustomerRegistration(api, { name, email, password }); }
+              catch { setError("No pudimos solicitar otro código ahora. Inténtalo más tarde."); }
+              finally { setLoading(false); }
+            }} className="text-sm text-muted underline disabled:opacity-50">Solicitar otro código</button>
+          </form>}
 
           {/* ==================== DIVIDER ==================== */}
           <div className="relative flex items-center gap-4 py-2">

@@ -25,7 +25,7 @@ export interface OrderResponse {
   status: string;
   totalAmount: number;
   currency: string;
-  tickets: any[];
+  tickets: unknown[];
 }
 
 export interface PaymentResponse {

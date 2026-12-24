@@ -27,10 +27,9 @@ export function Navbar() {
       if (!token) { setOrganizer(false); return; }
       void (async () => {
         try {
-          const payload = JSON.parse(atob(token.split(".")[1]));
-          const response = await fetch(`${API_BASE_URL}/v1/organizers?user_id=${encodeURIComponent(payload.user_id)}`, { headers: { Authorization: `Bearer ${token}` } });
+          const response = await fetch(`${API_BASE_URL}/v1/organizers/me`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
           const data = response.ok ? await response.json() : null;
-          if (!cancelled) setOrganizer(data?.organizers?.[0]?.approval_status === "approved");
+          if (!cancelled) setOrganizer(Array.isArray(data?.organizers) && data.organizers.length > 0);
         } catch { if (!cancelled) setOrganizer(false); }
       })();
     });

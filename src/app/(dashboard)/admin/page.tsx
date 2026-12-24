@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Shield, CheckCircle, XCircle } from "lucide-react";
 import { API_BASE_URL } from "@/lib/api";
+import { RefundAdminPanel } from "@/components/refunds/RefundAdminPanel";
 
 interface OrganizerRequest {
   public_uuid: string;
@@ -18,14 +19,12 @@ export default function AdminPage() {
   const router = useRouter();
   const [requests, setRequests] = useState<OrganizerRequest[]>([]);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetchRequests();
-  }, []);
+  const [refundToken, setRefundToken] = useState("");
 
   const fetchRequests = async () => {
     try {
       const token = getCookie("token");
+      setRefundToken(token || "");
       const res = await fetch(`${API_BASE_URL}/v1/organizers`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -33,12 +32,20 @@ export default function AdminPage() {
         const data = await res.json();
         setRequests(data.organizers || []);
       }
-    } catch (err) {
-      console.error("Error fetching requests:", err);
+    } catch {
     } finally {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const token = getCookie("token");
+    void fetch(`${API_BASE_URL}/v1/organizers`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal })
+      .then(async res => { if (!res.ok) return; const data = await res.json(); if (!controller.signal.aborted) { setRefundToken(token || ""); setRequests(data.organizers || []); } })
+      .catch(() => {}).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, []);
 
   const handleApprove = async (publicUuid: string) => {
     const token = getCookie("token");
@@ -116,6 +123,8 @@ export default function AdminPage() {
             <p className="text-muted">No hay solicitudes pendientes</p>
           </div>
         )}
+        {process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && refundToken &&
+          <RefundAdminPanel token={refundToken} />}
       </main>
     </div>
   );

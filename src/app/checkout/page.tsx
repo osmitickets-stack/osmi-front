@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   Elements,
@@ -14,7 +14,8 @@ import { loadStripe } from "@stripe/stripe-js";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 import { useCartStore } from "@/store/cart";
-import { API_BASE_URL, api } from "@/lib/api";
+import { api } from "@/lib/api";
+import { PendingOrderConflict, browserCheckoutCoordinator, prepareCheckout, reviewAbandonedCheckout } from "@/lib/checkout-flow";
 import {
   AlertCircle,
   Lock,
@@ -38,107 +39,6 @@ import {
 } from "lucide-react";
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_KEY!);
-function getCookie(name: string) {
-  if (typeof document === "undefined") return null;
-  const value = `; ${document.cookie}`;
-  const parts = value.split(`; ${name}=`);
-  if (parts.length === 2) return parts.pop()?.split(";").shift() || null;
-  return null;
-}
-
-// ============================================================
-// CUSTOMER - Busca antes de crear para evitar duplicados
-// ============================================================
-async function resolveCustomerId(customerEmail: string) {
-  if (!customerEmail || !customerEmail.trim()) {
-    throw new Error("Customer email is required");
-  }
-  const cleanEmail = customerEmail.trim().toLowerCase();
-  const token = getCookie("token");
-
-  // Usuario logueado
-  if (token) {
-    try {
-      const userRes = await fetch(`${API_BASE_URL}/v1/auth/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      let userId = null;
-      if (userRes.ok) {
-        const userData = await userRes.json();
-        userId = userData.user_id || userData.id;
-      }
-      if (!userId) {
-        try {
-          const payload = JSON.parse(atob(token.split(".")[1]));
-          userId = payload.user_id;
-        } catch (e) { /* ignorar */ }
-      }
-      if (userId) {
-        const customerRes = await fetch(`${API_BASE_URL}/v1/customers?user_id=${userId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (customerRes.ok) {
-          const data = await customerRes.json();
-          const customers = data.customers || [];
-          if (customers.length > 0) {
-            return customers[0].publicId || customers[0].public_id || String(customers[0].id);
-          }
-        }
-        const createRes = await fetch(`${API_BASE_URL}/v1/customers`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            name: "Usuario Osmi",
-            email: cleanEmail,
-            customer_type: "registered",
-            user_id: userId,
-          }),
-        });
-        if (createRes.ok) {
-          const customer = await createRes.json();
-          return customer.publicId || customer.public_id || String(customer.id);
-        }
-      }
-    } catch (err) {
-      console.error("Error resolviendo customer:", err);
-    }
-  }
-
-  // Invitado: buscar primero por email
-  try {
-    const searchRes = await fetch(
-      `${API_BASE_URL}/v1/customers?email=${encodeURIComponent(cleanEmail)}`
-    );
-    if (searchRes.ok) {
-      const data = await searchRes.json();
-      const customers = data.customers || [];
-      if (customers.length > 0) {
-        return customers[0].publicId || customers[0].public_id || String(customers[0].id);
-      }
-    }
-
-    const guestRes = await fetch(`${API_BASE_URL}/v1/customers`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "Invitado",
-        email: cleanEmail,
-        customer_type: "guest",
-      }),
-    });
-    if (guestRes.ok) {
-      const guest = await guestRes.json();
-      return guest.publicId || guest.public_id || String(guest.id);
-    }
-  } catch (err) {
-    console.error("Error con customer invitado:", err);
-  }
-
-  return null;
-}
 
 // ============================================================
 // PASO 1: INFO
@@ -147,23 +47,29 @@ function CheckoutInfoStep({
   onContinue,
   isCreatingPayment,
   error,
+  onReviewAttempt,
 }: {
   onContinue: (email: string, name: string) => void;
   isCreatingPayment: boolean;
   error: string | null;
+  onReviewAttempt: (() => void) | null;
 }) {
   const { tickets } = useCartStore();
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
+  const storedEmail = useSyncExternalStore(subscribeCheckoutStorage, () => sessionStorage.getItem("osmi_checkout_email") || "", () => "");
+  const storedName = useSyncExternalStore(subscribeCheckoutStorage, () => sessionStorage.getItem("osmi_checkout_name") || "", () => "");
+  const [emailInput, setEmail] = useState<string | null>(null);
+  const [nameInput, setName] = useState<string | null>(null);
+  const email = emailInput ?? storedEmail;
+  const name = nameInput ?? storedName;
   const [emailError, setEmailError] = useState("");
   const [nameError, setNameError] = useState("");
   const [focusedField, setFocusedField] = useState<"name" | "email" | null>(null);
 
   useEffect(() => {
-    const savedEmail = localStorage.getItem("osmi_checkout_email") || "";
-    const savedName = localStorage.getItem("osmi_checkout_name") || "";
-    setEmail(savedEmail);
-    setName(savedName);
+    // Contact details belong to this checkout tab, not persistent shared storage.
+    localStorage.removeItem("osmi_checkout_email");
+    localStorage.removeItem("osmi_checkout_name");
+
   }, []);
 
   const total = tickets.reduce((sum, t) => sum + t.price * t.quantity, 0);
@@ -210,8 +116,8 @@ function CheckoutInfoStep({
 
     if (hasError) return;
 
-    localStorage.setItem("osmi_checkout_email", email.trim().toLowerCase());
-    localStorage.setItem("osmi_checkout_name", name.trim());
+    sessionStorage.setItem("osmi_checkout_email", email.trim().toLowerCase());
+    sessionStorage.setItem("osmi_checkout_name", name.trim());
     onContinue(
     email.trim().toLowerCase(),
     name.trim()
@@ -339,6 +245,13 @@ function CheckoutInfoStep({
               <AlertCircle size={18} className="text-danger flex-shrink-0 mt-0.5" />
               <span className="text-danger">{error}</span>
             </div>
+          )}
+
+          {onReviewAttempt && (
+            <button type="button" onClick={onReviewAttempt} disabled={isCreatingPayment}
+              className="w-full rounded-2xl border border-white/20 px-6 py-3 text-sm font-semibold text-foreground hover:border-primary/50 disabled:opacity-50">
+              Revisar si puedo iniciar una compra nueva
+            </button>
           )}
 
           <button
@@ -651,88 +564,115 @@ function PaymentForm({
 // PAGE PRINCIPAL
 // ============================================================
 export default function CheckoutPage() {
-  const { tickets } = useCartStore();
+  const { tickets, addTicket } = useCartStore();
+  const [cartRestored, setCartRestored] = useState(false);
   const [step, setStep] = useState<"info" | "payment">("info");
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [isCreatingPayment, setIsCreatingPayment] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [canReviewAttempt, setCanReviewAttempt] = useState(false);
   const [customerEmail, setCustomerEmail] = useState<string>("");
   const [customerName, setCustomerName] = useState<string>("");
+  const creatingPayment = useRef(false);
   const router = useRouter();
 
   // Recuperar estado al refrescar
   useEffect(() => {
-    const savedSecret = sessionStorage.getItem("osmi_client_secret");
-    const savedOrderId = sessionStorage.getItem("osmi_order_id");
-    const savedEmail = localStorage.getItem("osmi_checkout_email") || "";
-    const savedName = localStorage.getItem("osmi_checkout_name") || "";
-    if (savedSecret && savedOrderId) {
-      setClientSecret(savedSecret);
-      setOrderId(savedOrderId);
-      setStep("payment");
-      setCustomerEmail(savedEmail);
-      setCustomerName(savedName);
-    }
-  }, []);
+    const frame = requestAnimationFrame(() => {
+      if (!useCartStore.getState().tickets.length) {
+        try {
+          const savedCart = JSON.parse(sessionStorage.getItem("osmi_checkout_cart") || "[]");
+          if (Array.isArray(savedCart)) {
+            for (const ticket of savedCart) {
+              if (typeof ticket.ticketTypeId === "string" && ticket.ticketTypeId &&
+                  Number.isInteger(ticket.quantity) && ticket.quantity > 0 &&
+                  Number.isInteger(ticket.maxPerOrder) && ticket.maxPerOrder > 0 &&
+                  Number.isInteger(ticket.availableQuantity) && ticket.availableQuantity > 0) {
+                addTicket(ticket);
+              }
+            }
+          }
+        } catch { /* damaged browser cache must not create an order */ }
+      }
+      const savedSecret = sessionStorage.getItem("osmi_client_secret");
+      const savedOrderId = sessionStorage.getItem("osmi_order_id");
+      if (savedSecret && savedOrderId) {
+        setClientSecret(savedSecret);
+        setOrderId(savedOrderId);
+        setStep("payment");
+        setCustomerEmail(sessionStorage.getItem("osmi_checkout_email") || "");
+        setCustomerName(sessionStorage.getItem("osmi_checkout_name") || "");
+      }
+      setCartRestored(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [addTicket]);
 
   useEffect(() => {
-    if (!tickets.length) {
+    if (!cartRestored) return;
+    if (tickets.length) sessionStorage.setItem("osmi_checkout_cart", JSON.stringify(tickets));
+    else if (!sessionStorage.getItem("osmi_order_id")) sessionStorage.removeItem("osmi_checkout_cart");
+  }, [cartRestored, tickets]);
+
+  useEffect(() => {
+    if (cartRestored && !tickets.length && !sessionStorage.getItem("osmi_order_id")) {
       router.push("/events");
     }
-  }, [tickets, router]);
+  }, [cartRestored, tickets, router]);
 
   const handleContinue = async (email: string, name: string) => {
+    if (creatingPayment.current) return;
+    creatingPayment.current = true;
     setIsCreatingPayment(true);
     setError(null);
+    setCanReviewAttempt(false);
 
     setCustomerEmail(email);
     setCustomerName(name);
 
     try {
-      const customerId = await resolveCustomerId(email);
-      if (!customerId) {
-        setError("No se pudo crear el comprador. Intenta de nuevo.");
-        setIsCreatingPayment(false);
-        return;
-      }
-
-      const order = await api.post("/v1/orders", {
-        customer_id: customerId,
-        items: tickets.map((t) => ({
-          ticket_type_id: t.ticketTypeId,
-          quantity: t.quantity,
-        })),
-        customer_email: email,
-        customer_name: name,
-      });
-
-      const newOrderId = order.public_id || order.publicId || order.id;
-
-      const payment = await api.post("/v1/payments/intent", {
-        order_id: newOrderId,
-        currency: "MXN",
-      });
-
-      const secret = payment.client_secret || payment.clientSecret;
-      if (!secret) {
-        setError("Error al crear el pago. Intenta de nuevo.");
-        setIsCreatingPayment(false);
-        return;
-      }
-
-      sessionStorage.setItem("osmi_order_id", newOrderId);
-      sessionStorage.setItem("osmi_client_secret", secret);
-
-      setOrderId(newOrderId);
-      setClientSecret(secret);
+      const token = document.cookie.split("; ").find((part) => part.startsWith("token="))?.slice(6);
+      const { orderId: preparedOrderId, clientSecret: preparedSecret } = await prepareCheckout(
+        api, sessionStorage, {
+          email, name,
+          tickets: tickets.map((ticket) => ({ ticketTypeId: ticket.ticketTypeId, quantity: ticket.quantity })),
+          token,
+        },
+          browserCheckoutCoordinator(),
+      );
+      setOrderId(preparedOrderId);
+      setClientSecret(preparedSecret);
       setStep("payment");
-    } catch (err: any) {
-      setError(err.message || "Error al crear el pago");
+    } catch (err) {
+      setCanReviewAttempt(err instanceof PendingOrderConflict);
+      setError(err instanceof PendingOrderConflict ? err.message : "No pudimos preparar el pago. Si ya se registró un cargo, no vuelvas a pagar; contacta a soporte.");
     } finally {
+      creatingPayment.current = false;
       setIsCreatingPayment(false);
     }
   };
+
+  const handleReviewAttempt = async () => {
+    if (creatingPayment.current) return;
+    creatingPayment.current = true;
+    setIsCreatingPayment(true);
+    try {
+      const token = document.cookie.split("; ").find((part) => part.startsWith("token="))?.slice(6);
+      const result = await reviewAbandonedCheckout(api, sessionStorage, browserCheckoutCoordinator(), token);
+      setCanReviewAttempt(result !== "ready");
+      setError(result === "ready"
+        ? "El intento anterior ya no bloquea una compra nueva. Si no sabes si hubo un cobro, revisa Mis boletos o contacta a soporte antes de volver a pagar."
+        : "El pago anterior podría seguir pendiente o no puede verificarse desde esta pestaña. No vuelvas a pagar; contacta a soporte para revisar la compra.");
+    } catch {
+      setError("No pudimos verificar el intento anterior. No vuelvas a pagar; contacta a soporte.");
+    } finally {
+      creatingPayment.current = false;
+      setIsCreatingPayment(false);
+    }
+  };
+
+  if (!cartRestored) return null;
 
   if (!tickets.length) {
     return (
@@ -743,8 +683,8 @@ export default function CheckoutPage() {
             <div className="w-20 h-20 rounded-full bg-white/5 flex items-center justify-center mx-auto mb-4">
               <ShoppingBag size={36} className="text-muted-dark" />
             </div>
-            <h1 className="text-3xl font-bold mb-4">Carrito vacío</h1>
-            <p className="text-muted mb-6">No tienes boletos seleccionados</p>
+            <h1 className="text-3xl font-bold mb-4">No pudimos restaurar el carrito</h1>
+            <p className="text-muted mb-6">Si ya preparaste un pago, no inicies otro. Contacta a soporte para verificar tu orden.</p>
             <button
               onClick={() => router.push("/events")}
               className="rounded-2xl bg-gradient-to-r from-primary to-secondary px-8 py-4 text-white font-bold hover:shadow-2xl hover:shadow-primary/30 transition-all"
@@ -766,6 +706,7 @@ export default function CheckoutPage() {
           onContinue={handleContinue}
           isCreatingPayment={isCreatingPayment}
           error={error}
+          onReviewAttempt={canReviewAttempt ? handleReviewAttempt : null}
         />
       )}
       {step === "payment" && clientSecret && orderId && (
@@ -780,4 +721,9 @@ export default function CheckoutPage() {
       <Footer />
     </div>
   );
+}
+
+function subscribeCheckoutStorage(notify: () => void) {
+  window.addEventListener("storage", notify);
+  return () => window.removeEventListener("storage", notify);
 }

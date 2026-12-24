@@ -20,6 +20,9 @@ import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 import { useCartStore } from "@/store/cart";
 import { api } from "@/lib/api";
+import { confirmationReference, isCompletedPurchase, rememberCompletedPurchase } from "@/lib/purchase-confirmation";
+import { browserCheckoutCoordinator, clearCompletedCheckoutAttempt } from "@/lib/checkout-flow";
+import { TicketRefundPanel } from "@/components/refunds/TicketRefundPanel";
 
 type ConfirmationItem = {
   ticketTypeId: string;
@@ -130,23 +133,17 @@ function SuccessPageContent() {
     useState<OrderConfirmation | null>(null);
 
   const [error, setError] = useState("");
+  const [refundCheckoutProof, setRefundCheckoutProof] = useState("");
 
   useEffect(() => {
     let cancelled = false;
 
     async function confirmPurchase() {
-      const paymentIntentId =
-        searchParams.get("payment_intent") || "";
-
-      const orderIdFromURL =
-        searchParams.get("order_id") || "";
-
-      const orderId =
-        orderIdFromURL ||
-        sessionStorage.getItem("osmi_order_id") ||
-        "";
-
-      if (!paymentIntentId || !orderId) {
+      const sessionToken = document.cookie.split("; ").find((entry) => entry.startsWith("token="))?.slice(6);
+      const reference = confirmationReference(
+        sessionStorage, searchParams.get("order_id"), searchParams.get("payment_intent"), Boolean(sessionToken),
+      );
+      if (!reference) {
         if (!cancelled) {
           setState("error");
           setError(
@@ -156,6 +153,13 @@ function SuccessPageContent() {
         return;
       }
 
+      const { orderId, paymentIntentId, checkoutProof } = reference;
+
+      sessionStorage.setItem("osmi_payment_intent_id", paymentIntentId);
+      // The Stripe return URL is a bearer-like checkout reference. Keep it out
+      // of browser history and referrers while this tab confirms the payment.
+      if (window.location.search) window.history.replaceState(window.history.state, "", window.location.pathname);
+
       const maxAttempts = 40;
       const delayMs = 750;
 
@@ -163,29 +167,41 @@ function SuccessPageContent() {
         if (cancelled) return;
 
         try {
-          const response = await api.get<RawConfirmation>(
-            `/v1/orders/${encodeURIComponent(
-              orderId
-            )}/confirmation?payment_intent_id=${encodeURIComponent(
-              paymentIntentId
-            )}`
+          const response = await api.post<RawConfirmation>(
+            `/v1/orders/${encodeURIComponent(orderId)}/confirmation`,
+            { payment_intent_id: paymentIntentId, checkout_proof: checkoutProof },
+            sessionToken
           );
 
           const data = normalizeConfirmation(response);
 
-          if (
-            data.orderStatus === "completed" &&
-            data.paymentStatus === "paid"
-          ) {
+          if (isCompletedPurchase(data.orderStatus, data.paymentStatus)) {
             if (cancelled) return;
 
             setConfirmation(data);
             setState("completed");
+            setRefundCheckoutProof(checkoutProof);
 
             clearCart();
 
+            rememberCompletedPurchase(sessionStorage, reference);
+            try {
+              await clearCompletedCheckoutAttempt(sessionStorage, browserCheckoutCoordinator());
+            } catch {
+              // Keep the shared attempt locked if storage is unavailable;
+              // never turn a completed purchase into a second checkout.
+            }
+
             sessionStorage.removeItem("osmi_order_id");
             sessionStorage.removeItem("osmi_client_secret");
+            sessionStorage.removeItem("osmi_payment_intent_id");
+            sessionStorage.removeItem("osmi_checkout_proof");
+            sessionStorage.removeItem("osmi_order_email");
+            sessionStorage.removeItem("osmi_order_name");
+            sessionStorage.removeItem("osmi_order_cart");
+            sessionStorage.removeItem("osmi_checkout_cart");
+            sessionStorage.removeItem("osmi_checkout_email");
+            sessionStorage.removeItem("osmi_checkout_name");
 
             localStorage.removeItem("osmi_checkout_email");
             localStorage.removeItem("osmi_checkout_name");
@@ -205,13 +221,8 @@ function SuccessPageContent() {
             }
             return;
           }
-        } catch (err) {
+        } catch {
           if (attempt === maxAttempts - 1 && !cancelled) {
-            console.error(
-              "Error consultando confirmación:",
-              err
-            );
-
             setState("error");
             setError(
               "No pudimos verificar la compra en este momento. Si Stripe confirmó el cargo, no vuelvas a pagar. Intenta consultar nuevamente en unos momentos."
@@ -484,6 +495,9 @@ function SuccessPageContent() {
             </Link>
           </div>
         </div>
+
+        {process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && refundCheckoutProof &&
+          <TicketRefundPanel orderId={confirmation.orderId} checkoutProof={refundCheckoutProof} />}
 
         <div className="mt-12 text-center">
           <Link

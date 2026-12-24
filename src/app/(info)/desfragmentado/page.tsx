@@ -79,7 +79,7 @@ export default function DesfragmentadoPage() {
                 Rap · Hip Hop · Storytelling
               </p>
               <blockquote className="text-lg text-red-400/80 italic border-l-4 border-red-600 pl-4 mb-6 max-w-xl">
-                "Interferencia en tu algoritmo"
+                &quot;Interferencia en tu algoritmo&quot;
               </blockquote>
               
               <div className="flex flex-wrap gap-3 justify-center md:justify-start">
@@ -323,9 +323,9 @@ export default function DesfragmentadoPage() {
             </div>
             
             <blockquote className="text-3xl md:text-5xl font-black text-white leading-tight">
-              "No vine a ser uno más.
+              &quot;No vine a ser uno más.
               <br />
-              <span className="text-red-500">Vine a dejar un legado."</span>
+              <span className="text-red-500">Vine a dejar un legado.&quot;</span>
             </blockquote>
             
             <p className="text-gray-400 mt-6 text-lg tracking-widest">
