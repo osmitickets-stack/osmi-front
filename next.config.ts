@@ -2,10 +2,11 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   async headers() {
-    return [{ source: "/success", headers: [
+    const privateHeaders = [
       { key: "Referrer-Policy", value: "no-referrer" },
       { key: "Cache-Control", value: "no-store" },
-    ] }];
+    ];
+    return ["/success", "/recuperar-boletos"].map(source => ({ source, headers: privateHeaders }));
   },
   images: {
     remotePatterns: [

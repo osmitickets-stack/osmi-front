@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "wip/a5-2-registro-perfiles": false,
-      "wip/a5-3-mis-boletos": false
+      "wip/a5-3-mis-boletos": false,
+      "wip/a5-4-recuperacion-invitados": false
     }
   }
 }

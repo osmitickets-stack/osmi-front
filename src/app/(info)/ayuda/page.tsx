@@ -30,10 +30,13 @@ export default function HelpPage() {
           <article className="glass-card p-6 sm:p-8">
             <Ticket className="mb-5 text-primary" size={28} aria-hidden="true" />
             <h2 className="text-xl font-bold">Mis boletos y mi cuenta</h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted">Consulta tus boletos desde tu cuenta. Si compraste como invitado, ten a mano el correo y número de orden usados en la compra.</p>
+            <p className="mt-2 text-sm leading-relaxed text-muted">Consulta tus boletos desde tu cuenta. Si compraste como invitado, usa el correo que ingresaste al pagar.</p>
             <Link href="/dashboard" className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
               Ir a mis boletos <ArrowUpRight size={16} aria-hidden="true" />
             </Link>
+            {process.env.NEXT_PUBLIC_OSMI_GUEST_PURCHASE_RECOVERY_ENABLED === "true" && (
+              <Link href="/recuperar-boletos" className="ml-4 mt-4 inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">Recuperar boletos de invitado</Link>
+            )}
           </article>
 
           <article className="glass-card p-6 sm:p-8">

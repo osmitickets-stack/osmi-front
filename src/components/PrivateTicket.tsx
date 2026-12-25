@@ -85,6 +85,10 @@ export function PrivateTicketDetail({ ticketId }: { ticketId: string }) {
   if (!ticket || ticket.ticketId !== ticketId) {
     return <div role="alert"><p>No pudimos abrir el boleto.</p><button type="button" className="min-h-11 underline" onClick={() => setRetry(value => value + 1)}>Intentar de nuevo</button></div>;
   }
+  return <TicketDetailContent ticket={ticket} />;
+}
+
+export function TicketDetailContent({ ticket }: { ticket: BuyerTicket }) {
   const qr = ticket.status === "sold" && !ticket.accessOnHold && /^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(ticket.qrPngBase64 ?? "")
     ? ticket.qrPngBase64 : null;
   return (
