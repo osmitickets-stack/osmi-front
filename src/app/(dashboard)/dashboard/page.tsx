@@ -5,91 +5,45 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Ticket, Calendar, MapPin } from "lucide-react";
-import { API_BASE_URL } from "@/lib/api";
-import { clearSession, logoutAndRedirect, sessionToken } from "@/lib/browser-session";
+import { logoutAndRedirect } from "@/lib/browser-session";
 import { TicketRefundPanel } from "@/components/refunds/TicketRefundPanel";
-
-interface UserTicket {
-  ticket_id: string;
-  code: string;
-  status: string;
-  event_name: string;
-  event_location: string;
-  start_date: string;
-  price: number;
-}
+import { PrivateTicketDetail, TicketEventTime, ticketStatus, ticketStatuses, usePrivateTicketRead, type BuyerTicket } from "@/components/PrivateTicket";
 
 export default function DashboardPage() {
   const router = useRouter();
-  const [tickets, setTickets] = useState<UserTicket[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [ticketsError, setTicketsError] = useState("");
-  const [refundToken, setRefundToken] = useState("");
-
-  const fetchUserTickets = async () => {
-    setLoading(true);
-    setTicketsError("");
-    setTickets([]);
-    setRefundToken("");
-    try {
-      const token = sessionToken();
-      if (!token) {
-        setTicketsError("Inicia sesión para consultar tus boletos.");
-        return;
-      }
-      const res = await fetch(`${API_BASE_URL}/v1/tickets`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: "no-store",
-      });
-      if (res.status === 401) {
-        clearSession(token);
-        setTicketsError("Tu sesión venció. Inicia sesión de nuevo para consultar tus boletos.");
-        return;
-      }
-      if (!res.ok) {
-        throw new Error(`No se pudieron consultar los boletos (${res.status}).`);
-      }
-      const data = await res.json();
-      const allTickets = Array.isArray(data) ? data : data.tickets || [];
-      const filtered = allTickets.filter(
-        (t: UserTicket) => t.status === "sold" || t.status === "checked_in" || t.status === "used"
-      );
-      if (sessionToken() === token) {
-        setRefundToken(token);
-        setTickets(filtered);
-      }
-    } catch {
-      setTicketsError("No pudimos cargar tus boletos. Vuelve a intentarlo; tus compras no se han modificado.");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [page, setPage] = useState(1);
+  const [status, setStatus] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [openTicket, setOpenTicket] = useState<string | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const query = new URLSearchParams({ page: String(page), page_size: "12" });
+  if (status) query.set("status", status);
+  const response = usePrivateTicketRead<{ tickets: BuyerTicket[]; totalPages?: number }>("/v1/tickets?" + query, refresh);
+  const tickets = leaving ? [] : response?.result?.tickets ?? [];
+  const totalPages = response?.result?.totalPages ?? 0;
 
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      void fetchUserTickets();
-    });
-    return () => cancelAnimationFrame(frame);
+    const onVisibilityChange = () => {
+      setOpenTicket(null);
+      if (!document.hidden) setRefresh(value => value + 1);
+    };
+    const onRestore = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setOpenTicket(null);
+        setRefresh(value => value + 1);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pageshow", onRestore);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pageshow", onRestore);
+    };
   }, []);
 
-const formatDate = (dateStr: string): string => {
-  if (!dateStr) return "Fecha por confirmar";
-  try {
-    const date = new Date(dateStr);
-    if (isNaN(date.getTime())) return "Fecha por confirmar";
-    return date.toLocaleDateString("es-MX", {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    });
-  } catch {
-    return "Fecha por confirmar";
-  }
-};
-
   const handleLogout = () => {
-    setRefundToken("");
-    setTickets([]);
+    setOpenTicket(null);
+    setLeaving(true);
     void logoutAndRedirect();
   };
 
@@ -107,60 +61,79 @@ const formatDate = (dateStr: string): string => {
               onClick={handleLogout}
               className="rounded-full bg-white/10 px-6 py-2.5 text-sm font-semibold text-foreground hover:bg-white/20 transition-all"
             >
-              Cerrar sesion
+              Cerrar sesión
             </button>
           </div>
         </div>
 
-        {loading ? (
+        <label className="mb-5 flex w-fit flex-wrap items-center gap-3 text-sm text-muted">
+          Estado
+          <select aria-label="Estado del boleto" value={status} onChange={event => { setOpenTicket(null); setPage(1); setStatus(event.target.value); }} className="min-h-11 rounded-xl border border-white/10 bg-[#120a21] px-3 text-foreground">
+            <option value="">Todos</option>
+            {Object.entries(ticketStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </label>
+
+        {leaving ? null : !response ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {[1, 2, 3].map((i) => (<div key={i} className="glass-card h-48 animate-pulse" />))}
           </div>
-        ) : ticketsError ? (
+        ) : response.error !== undefined ? (
           <div className="glass-card p-8 text-center" role="alert">
             <h2 className="text-xl font-bold mb-2">No pudimos mostrar tus boletos</h2>
-            <p className="text-muted mb-5">{ticketsError}</p>
-            <button onClick={() => void fetchUserTickets()} className="rounded-full bg-primary px-6 py-3 text-sm font-bold text-white hover:bg-primary/90">
+            <p className="text-muted mb-5">Intenta de nuevo para recuperar la lista.</p>
+            <button onClick={() => setRefresh(value => value + 1)} className="rounded-full bg-primary px-6 py-3 text-sm font-bold text-white hover:bg-primary/90">
               Intentar de nuevo
             </button>
             <Link href="/ayuda" className="ml-4 inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">Pedir ayuda</Link>
-            <Link href="/login" className="ml-4 inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">Iniciar sesión</Link>
           </div>
         ) : tickets.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {tickets.map((ticket) => (
-              <div key={ticket.ticket_id} className="glass-card p-6 space-y-4">
+              <article key={ticket.ticketId} className="glass-card min-w-0 break-words p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <span className={`text-xs font-semibold px-3 py-1 rounded-full ${
-                    ticket.status === "sold" ? "bg-success/20 text-success" :
+                    ticket.status === "sold" && !ticket.accessOnHold ? "bg-success/20 text-success" :
                     ticket.status === "checked_in" || ticket.status === "used" ? "bg-muted-dark/20 text-muted-dark" : "bg-primary/20 text-primary"
                   }`}>
-                    {ticket.status === "sold" ? "Activo" : ticket.status === "checked_in" || ticket.status === "used" ? "Usado" : ticket.status}
+                    {ticketStatus(ticket)}
                   </span>
                   <Ticket size={16} className="text-secondary" />
                 </div>
-                <h3 className="text-lg font-bold">{ticket.event_name || "Evento"}</h3>
+                <h3 className="text-lg font-bold">{ticket.eventName || "Evento"}</h3>
                 <div className="space-y-2 text-sm text-muted">
-                  <div className="flex items-center gap-2"><Calendar size={14} className="text-secondary" /><span>{formatDate(ticket.start_date)}</span></div>
-                  <div className="flex items-center gap-2"><MapPin size={14} className="text-secondary" /><span>{ticket.event_location || "Ubicación por confirmar"}</span></div>
+                  {ticket.ticketTypeName && <p>{ticket.ticketTypeName}</p>}
+                  <div className="flex items-center gap-2"><Calendar size={14} className="shrink-0 text-secondary" /><TicketEventTime ticket={ticket} /></div>
+                  <div className="flex items-center gap-2"><MapPin size={14} className="shrink-0 text-secondary" /><span>{ticket.location || "Ubicación por confirmar"}</span></div>
                 </div>
-                <div className="flex items-center justify-between pt-3 border-t border-white/10">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
                   <span className="text-xs text-muted-dark">Código: {ticket.code}</span>
-                  <span className="text-sm font-bold text-primary">${ticket.price?.toLocaleString("es-MX") || "0"}</span>
+                  {ticket.currency && typeof ticket.price === "number" && <span className="text-sm font-bold text-primary">{ticket.price.toLocaleString("es-MX")} {ticket.currency}</span>}
                 </div>
-              </div>
+                <button type="button" aria-expanded={openTicket === ticket.ticketId} className="min-h-11 w-full rounded-xl bg-primary/15 px-4 py-2 text-sm font-semibold text-[#ffacee] hover:bg-primary/25 focus-visible:outline-2 focus-visible:outline-primary" onClick={() => setOpenTicket(openTicket === ticket.ticketId ? null : ticket.ticketId)}>
+                  {openTicket === ticket.ticketId ? "Cerrar boleto" : "Abrir boleto"}
+                </button>
+                {openTicket === ticket.ticketId && <PrivateTicketDetail key={ticket.ticketId} ticketId={ticket.ticketId} />}
+              </article>
             ))}
           </div>
         ) : (
           <div className="glass-card p-12 text-center">
             <Ticket size={48} className="mx-auto mb-4 text-muted-dark" />
-            <h2 className="text-xl font-bold mb-2">No tienes boletos aún</h2>
-            <p className="text-muted mb-6">Explora eventos y compra tus primeros boletos</p>
-            <button onClick={() => router.push("/events")} className="rounded-full bg-primary px-6 py-3 text-sm font-bold text-white shadow-lg shadow-primary/30 hover:bg-primary/90 transition-all">Explorar eventos</button>
+            <h2 className="text-xl font-bold mb-2">{status || page > 1 ? "No hay boletos en esta vista" : "No tienes boletos aún"}</h2>
+            {!status && page === 1 && <>
+              <p className="text-muted mb-6">Explora eventos y compra tus primeros boletos</p>
+              <button onClick={() => router.push("/events")} className="rounded-full bg-primary px-6 py-3 text-sm font-bold text-white shadow-lg shadow-primary/30 hover:bg-primary/90 transition-all">Explorar eventos</button>
+            </>}
           </div>
         )}
-        {process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && refundToken &&
-          <TicketRefundPanel token={refundToken} />}
+        {!leaving && response && (page > 1 || totalPages > 1) && <nav aria-label="Páginas de boletos" className="mt-6 flex flex-wrap items-center justify-center gap-3 text-sm">
+          <button type="button" disabled={page <= 1} onClick={() => { setOpenTicket(null); setPage(page - 1); }} className="min-h-11 rounded-xl bg-white/10 px-4 disabled:opacity-40">Anterior</button>
+          <span>Página {page}</span>
+          <button type="button" disabled={page >= totalPages} onClick={() => { setOpenTicket(null); setPage(page + 1); }} className="min-h-11 rounded-xl bg-white/10 px-4 disabled:opacity-40">Siguiente</button>
+        </nav>}
+        {!leaving && process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && response?.result && response.token &&
+          <TicketRefundPanel token={response.token} />}
       </main>
     </div>
   );

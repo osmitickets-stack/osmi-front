@@ -6,9 +6,11 @@ import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import jsQR from "jsqr";
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const edgePath = "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe";
+const syntheticImage = "iVBORw0KGgoAAAANSUhEUgAAAQAAAAEAAQMAAABmvDolAAAABlBMVEX///8AAABVwtN+AAABmElEQVR42uyZPZLsIAyEm5rAIUfwUTgaHI2j+AiEBC76lSTs55ndTbfWKivYH+ZLhITU0uCxxx77sxYp1uXXjsgK+5vsvoANwKtHlrAv3FIJfR45AxKH/ifOb8C4HLkDYs1hB1YWeAaArD9TYfcJWAonyeoGC/c3aX93YNYoCffS1prDD0Xs3sDB1TxebEhfPvEBSAoHsiXixbbqnWzIgf1OAFbS0nVoaIuGsrgDtPiQFQPaN+1sXAPqAFDX94VmGzIldYt0F08A1poln8116ZsS+kxnQNyS3EOTC+g4G8pV03oA5B5UBUExZAP+ywMnACAyTwArwtSC/NZTnABSo44ze7y8PF4ngFbfyDI1baBoIToD7KVaxzF6adprfQGYdTfZ9oAci/Ydb8Cqmuh4vCoNBbsUsTsA1zlEHAx9+uwKOOcs7SErbWp+l0kegHOjJa7rOGmFqDsDbOEhPcQWdx9Z7QqInPNmMXnwpmkdASLge2TNY6r57gyY66tz1fOhgpwAx3cHBTZWz+2BM+Cxxx77dfsXAAD//3yZMB9JloNCAAAAAElFTkSuQmCC";
 async function freePort() {
   const server = createNetServer();
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -51,15 +53,21 @@ async function until(page, expression) {
   throw new Error(`browser condition was not met: ${expression}`);
 }
 
-test("registration hides account state until mailbox proof and redirects only after login", { timeout: 120_000 }, async (t) => {
+test("registration, private paid tickets, recoverable failures and session expiry in Edge", { timeout: 180_000 }, async (t) => {
   if (process.platform !== "win32") return t.skip("Windows Edge test");
   let starts = 0, confirms = 0, logins = 0, logouts = 0;
   let issuedToken = "";
   let effectiveRole = "customer";
   let expired = false;
+  let history = [];
+  let readFailure = "";
+  let unavailable = "";
+  let detailReads = 0;
   const code = "a".repeat(43);
   const userId = "11111111-1111-4111-8111-111111111111";
   const api = createServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    const path = url.pathname;
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
     res.setHeader("Cache-Control", "no-store");
@@ -80,7 +88,7 @@ test("registration hides account state until mailbox proof and redirects only af
       issuedToken = `fixture.${payload}.session-${logins}`;
       res.end(JSON.stringify({ token: issuedToken, user: { role: "customer" } })); return;
     }
-    if ([`/v1/users/${userId}`, "/v1/tickets", "/v1/organizers/me", "/v1/check-in/events", "/v1/auth/logout"].includes(req.url)) {
+    if ([`/v1/users/${userId}`, "/v1/tickets", "/v1/organizers/me", "/v1/check-in/events", "/v1/auth/logout"].includes(path) || path.startsWith("/v1/tickets/")) {
       if (!issuedToken || expired || req.headers.authorization !== `Bearer ${issuedToken}`) {
         res.statusCode = 401; res.end('{"message":"private synthetic session detail"}'); return;
       }
@@ -94,7 +102,24 @@ test("registration hides account state until mailbox proof and redirects only af
       }
       if (req.url === "/v1/organizers/me") { res.end('{"organizers":[]}'); return; }
       if (req.url === "/v1/check-in/events") { res.end('{"events":[{"id":"synthetic-event"}]}'); return; }
-      res.end('{"tickets":[]}'); return;
+      if (path === "/v1/tickets") {
+        if (readFailure === "offline") { req.socket.destroy(); return; }
+        if (readFailure === "api") { res.statusCode = 500; res.end('{"message":"private synthetic failure"}'); return; }
+        const status = url.searchParams.get("status");
+        const items = status ? history.filter(ticket => ticket.status === status) : history;
+        const size = Number(url.searchParams.get("page_size") || 12);
+        const page = Number(url.searchParams.get("page") || 1);
+        res.end(JSON.stringify({ tickets: items.slice((page - 1) * size, page * size), totalPages: Math.ceil(items.length / size) }));
+        return;
+      }
+      const ticket = history.find(item => path === "/v1/tickets/" + item.ticketId);
+      detailReads++;
+      if (!ticket || ticket.ticketId === unavailable) { res.statusCode = 404; res.end("{}"); return; }
+      res.end(JSON.stringify({
+        ...ticket, customerName: "Titular de prueba",
+        ...(ticket.status === "sold" && !ticket.accessOnHold ? { qrPngBase64: syntheticImage } : {}),
+      }));
+      return;
     }
     res.statusCode = 404; res.end("{}");
   });
@@ -187,9 +212,66 @@ test("registration hides account state until mailbox proof and redirects only af
     await page.eval("document.querySelector('#login-email').closest('form').querySelector('button[type=submit]').click()");
     await until(page, "location.pathname === '/dashboard' && document.body?.innerText.includes('No tienes boletos')");
     assert.equal(logins, 2);
+
+    history = ["sold", "checked_in", "cancelled", "refunded", ...Array(9).fill("sold")].map((status, index) => ({
+      ticketId: "synthetic-ticket-" + index, code: "LOCAL-" + index, status,
+      eventName: "Evento de prueba " + (index + 1), ticketTypeName: "General",
+      eventDate: "2027-01-09T01:00:00Z", eventTimezone: "America/Mexico_City", location: "Sala de prueba",
+      currency: "MXN", price: 75, accessOnHold: index === 4,
+    }));
+    readFailure = "offline";
+    await page.send("Page.reload");
+    await until(page, "document.body?.innerText.includes('No pudimos mostrar tus boletos')");
+    const retry = "[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='Intentar de nuevo').click()";
+    readFailure = "api";
+    await page.eval(retry);
+    await until(page, "document.body?.innerText.includes('No pudimos mostrar tus boletos')");
+    assert.equal(await page.eval("document.body.innerText.includes('private synthetic failure')"), false);
+    readFailure = "";
+    await page.eval(retry);
+    await until(page, "document.querySelectorAll('main article').length === 12");
+    assert.equal(detailReads, 0);
+    assert.equal(await page.eval("document.querySelector('main img[alt=\"Código QR del boleto\"]')"), null);
+    const button = index => `document.querySelectorAll('main article') [${index}].querySelector('button').click()`;
+    const qr = "document.querySelector('img[alt=\"Código QR del boleto\"]')";
+    await page.eval(button(0));
+    await until(page, `!!${qr}?.complete && ${qr}.naturalWidth === 256`);
+    const pixels = await page.eval(`var c=document.createElement('canvas'); c.width=c.height=256; var ctx=c.getContext('2d'); ctx.drawImage(${qr},0,0); Array.from(ctx.getImageData(0,0,256,256).data)`);
+    assert.equal(jsQR(Uint8ClampedArray.from(pixels), 256, 256)?.data, "A53 synthetic scanner payload");
+    assert.equal(await page.eval("document.querySelector('[aria-label=\"Detalle del boleto\"] time').dateTime"), "2027-01-09T01:00:00.000Z");
+    assert.match(await page.eval("document.querySelector('[aria-label=\"Detalle del boleto\"]').innerText"), /General[\s\S]*8 de enero[\s\S]*Sala de prueba[\s\S]*LOCAL-0[\s\S]*Titular de prueba/);
+    assert.equal(await page.eval("location.search"), "");
+    await page.eval(button(0));
+    await until(page, `!${qr}`);
+    await page.eval(button(0));
+    await until(page, `!!${qr}`);
+    assert.equal(detailReads, 2);
+
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await until(page, "window.innerWidth <= 390");
+    assert.equal(await page.eval(`${qr}.getBoundingClientRect().right <= innerWidth && document.documentElement.scrollWidth <= innerWidth`), true);
+    await page.send("Emulation.clearDeviceMetricsOverride");
+    for (const [index, state] of [[1, "Utilizado"], [2, "Cancelado"], [3, "Reembolsado"], [4, "Acceso en revisión"]]) {
+      await page.eval(button(index));
+      await until(page, "document.querySelector('[aria-label=\"Detalle del boleto\"]')?.innerText.includes('QR de acceso no disponible')");
+      assert.equal(await page.eval(`document.querySelector('[aria-label="Detalle del boleto"]').innerText.includes(${JSON.stringify(state)}) && !${qr}`), true);
+    }
+    unavailable = history[0].ticketId;
+    await page.eval(button(0));
+    await until(page, "document.body?.innerText.includes('Este boleto no está disponible en tu cuenta.')");
+    assert.equal(await page.eval(`!${qr}`), true);
+    const next = "[...document.querySelectorAll('nav button')].find(x=>x.textContent.trim()==='Siguiente').click()";
+    await page.eval(next);
+    await until(page, "document.querySelectorAll('main article').length===1 && document.querySelector('main article').innerText.includes('LOCAL-12')");
+    await page.eval("var filter=document.querySelector('select[aria-label=\"Estado del boleto\"]');filter.value='refunded';filter.dispatchEvent(new Event('change',{bubbles:true}))");
+    await until(page, "document.querySelectorAll('main article').length===1 && document.querySelector('main article').innerText.includes('LOCAL-3')");
+    await page.send("Page.reload");
+    await until(page, "document.querySelectorAll('main article').length===12");
+    const codes = await page.eval("[...document.querySelectorAll('main article')].map(x=>x.innerText.match(/LOCAL-\\d+/)?.[0])");
+    assert.equal(new Set(codes).size, 12);
     expired = true;
     await page.send("Page.reload");
-    await until(page, "document.body?.innerText.includes('Tu sesión venció') && !document.cookie.includes('token=')");
+    await until(page, "location.pathname === '/login' && document.body?.innerText.includes('Tu sesión venció') && !document.cookie.includes('token=')");
     assert.equal(await page.eval("document.body.innerText.includes('private synthetic session detail')"), false);
   } finally {
     if (browser) await Promise.race([browser.send("Browser.close").catch(() => {}), sleep(500)]);

@@ -7,9 +7,14 @@ import { api } from "@/lib/api";
 import { storeSession } from "@/lib/browser-session";
 import { useSearchParams } from "next/navigation";
 
-function LogoutNotice() {
-  if (useSearchParams().get("logout") !== "local") return null;
-  return <p role="status" className="mb-4 text-sm text-muted">La sesión se cerró en este navegador. No pudimos confirmar su revocación en el servidor.</p>;
+function SessionNotice() {
+  const params = useSearchParams();
+  const message = params.get("expired") === "1"
+    ? "Tu sesión venció. Inicia sesión de nuevo para consultar tus boletos."
+    : params.get("logout") === "local"
+      ? "La sesión se cerró en este navegador. No pudimos confirmar su revocación en el servidor."
+      : "";
+  return message ? <p role="status" className="mb-4 text-sm text-muted">{message}</p> : null;
 }
 
 export default function LoginPage() {
@@ -58,7 +63,7 @@ export default function LoginPage() {
           <Link href="/" className="inline-flex items-center gap-1 text-lg font-black tracking-[-.06em] text-white lg:hidden">OSMI<span className="text-primary">.</span></Link>
         </div>
         <main className="mx-auto flex w-full max-w-[440px] flex-1 flex-col justify-center py-12">
-          <Suspense><LogoutNotice /></Suspense>
+          <Suspense><SessionNotice /></Suspense>
           <p className="mb-3 text-xs font-bold uppercase tracking-[.22em] text-primary">Bienvenido a OSMI</p>
           <h1 className="text-4xl font-bold tracking-[-.045em] text-white sm:text-5xl">Qué gusto verte de nuevo.</h1>
           <p className="mt-4 text-sm leading-6 text-muted">Inicia sesión para continuar con tus eventos y boletos.</p>
