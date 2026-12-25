@@ -126,6 +126,8 @@ export default function AdminPage() {
             <p className="text-muted">No hay solicitudes pendientes</p>
           </div>
         )}
+        {process.env.NEXT_PUBLIC_OSMI_BUYER_SUPPORT_ENABLED === "true" && refundToken &&
+          <a href="/soporte/bandeja" className="mt-5 inline-block font-semibold text-primary underline">Bandeja de atención de boletos</a>}
         {process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && refundToken &&
           <RefundAdminPanel token={refundToken} />}
       </main>

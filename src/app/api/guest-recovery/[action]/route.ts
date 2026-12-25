@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { privateBrowserOrigin, privateJSONBody } from "@/lib/private-browser-post";
 
 const cookie = "osmi-guest-purchases";
 const path = "/api/guest-recovery";
@@ -11,51 +12,15 @@ function reply(status: number, value: unknown = {}) {
   return NextResponse.json(value, { status, headers: privateHeaders });
 }
 
-async function readBody(request: NextRequest): Promise<string> {
-  const reader = request.body?.getReader();
-  if (!reader) return "";
-  const decoder = new TextDecoder();
-  let size = 0;
-  let text = "";
-  try {
-    for (;;) {
-      const chunk = await reader.read();
-      if (chunk.done) return text + decoder.decode();
-      size += chunk.value.byteLength;
-      if (size > 4096) {
-        await reader.cancel();
-        throw new RangeError("guest recovery body too large");
-      }
-      text += decoder.decode(chunk.value, { stream: true });
-    }
-  } finally {
-    reader.releaseLock();
-  }
-}
-
 export async function POST(request: NextRequest, context: { params: Promise<{ action: string }> }) {
   if (process.env.NEXT_PUBLIC_OSMI_GUEST_PURCHASE_RECOVERY_ENABLED !== "true") return reply(503);
   const { action } = await context.params;
   if (!actions.has(action)) return reply(404);
   const secure = request.nextUrl.protocol === "https:";
-  const host = request.headers.get("host");
-  if (!host || /[\s\/@?#\\]/.test(host)) return reply(403);
-  let frontOrigin: URL;
-  try {
-    // NextURL canonicalizes loopback aliases. The browser uses the original
-    // Host when it serializes its origin, so compare against that authority.
-    frontOrigin = new URL(request.nextUrl.protocol + "//" + host);
-  } catch { return reply(403); }
-  if ((!secure && !["127.0.0.1", "localhost"].includes(frontOrigin.hostname)) ||
-      request.headers.get("origin") !== frontOrigin.origin) {
-    return reply(403);
-  }
+  if (!privateBrowserOrigin(request)) return reply(403);
   let input: Record<string, unknown>;
   try {
-    const raw = await readBody(request);
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return reply(400);
-    input = parsed as Record<string, unknown>;
+    input = await privateJSONBody(request);
   } catch (error) { return reply(error instanceof RangeError ? 413 : 400); }
 
   const proof = request.cookies.get(cookie)?.value ?? "";

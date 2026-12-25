@@ -88,7 +88,9 @@ test("real Front Stripe return uses private guest proof and releases completed c
   const front = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", String(frontPort)], {
     cwd: process.cwd(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, NEXT_PUBLIC_API_URL: `http://127.0.0.1:${apiPort}`,
-      NEXT_TELEMETRY_DISABLED: "1", NEXT_PUBLIC_STRIPE_KEY: "pk_test_a5_isolated" },
+      NEXT_TELEMETRY_DISABLED: "1", NEXT_PUBLIC_STRIPE_KEY: "pk_test_a5_isolated",
+      ...(process.env.OSMI_A55_CHECK_SUCCESS_HELP === "1" ? { NEXT_PUBLIC_OSMI_BUYER_SUPPORT_ENABLED: "true",
+        NEXT_PUBLIC_OSMI_GUEST_PURCHASE_RECOVERY_ENABLED: "true" } : {}) },
   });
   let frontLog = "";
   front.stdout.on("data", (part) => { frontLog += part.toString(); });
@@ -104,7 +106,7 @@ test("real Front Stripe return uses private guest proof and releases completed c
       catch { await sleep(100); }
     }
     assert.ok(ready, `isolated Front did not start: ${frontLog.slice(-500)}`);
-    edge = spawn(edgePath, ["--headless=new", "--no-first-run", "--no-default-browser-check",
+    edge = spawn(edgePath, ["--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-spell-checking", "--disable-background-networking",
       "--remote-debugging-address=127.0.0.1", `--remote-debugging-port=${debugPort}`,
       `--user-data-dir=${profile}`, "about:blank"], { windowsHide: true, stdio: "ignore" });
     let endpointReady = false;
@@ -155,6 +157,17 @@ test("real Front Stripe return uses private guest proof and releases completed c
     assert.equal(leakedProofInURL, false, "private proof appeared in a request URL");
     assert.equal(leakedProofInReferrer, false, "private proof appeared in a referrer");
     assert.equal(frontLog.includes(proof), false, "private proof appeared in Front logs");
+    if (process.env.OSMI_A55_CHECK_SUCCESS_HELP === "1") {
+      const support = 'main a[href="/ayuda/boletos"]';
+      assert.equal(await page.evaluate(`!!document.querySelector(${JSON.stringify(support)})`), true);
+      await page.evaluate(`document.querySelector(${JSON.stringify(support)}).click()`);
+      for (let i = 0; i < 200; i++) {
+        if (await page.evaluate("location.pathname === '/ayuda/boletos' && document.body.innerText.includes('Ayuda con mis boletos')")) break;
+        await sleep(100);
+      }
+      assert.equal(await page.evaluate("location.pathname === '/ayuda/boletos' && document.body.innerText.includes('Ayuda con mis boletos')"), true);
+      t.diagnostic("A55_SUCCESS_SUPPORT_LINK=PASS");
+    }
     t.diagnostic(`real Front return confirmed after ${confirmationCalls} isolated API checks`);
   } finally {
     if (browser) await Promise.race([browser.command("Browser.close").catch(() => {}), sleep(500)]);
@@ -163,6 +176,6 @@ test("real Front Stripe return uses private guest proof and releases completed c
     apiServer.closeAllConnections(); apiServer.close();
     const expectedPrefix = resolve(tmpdir(), "osmi-a5-browser-");
     assert.ok(resolve(profile).startsWith(expectedPrefix));
-    await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    await rm(profile, { recursive: true, force: true, maxRetries: 15, retryDelay: 400 });
   }
 });

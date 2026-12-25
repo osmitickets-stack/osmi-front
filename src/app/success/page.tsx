@@ -490,8 +490,10 @@ function SuccessPageContent() {
                 Orden completada
               </span>
             </div>
-            <Link href="/ayuda" className="mt-6 inline-flex min-h-11 items-center justify-center text-sm font-semibold text-primary hover:underline">
-              ¿Necesitas ayuda con tu compra?
+            <Link href={process.env.NEXT_PUBLIC_OSMI_BUYER_SUPPORT_ENABLED === "true" &&
+              process.env.NEXT_PUBLIC_OSMI_GUEST_PURCHASE_RECOVERY_ENABLED === "true" ? "/ayuda/boletos" : "/ayuda"}
+              className="mt-6 inline-flex min-h-11 items-center justify-center text-sm font-semibold text-primary hover:underline">
+              ¿No recibiste tus boletos?
             </Link>
           </div>
         </div>

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowUpRight, HeartHandshake, MessageCircle, ShieldCheck, Ticket, Undo2 } from "lucide-react";
+import { ArrowUpRight, MessageCircle, ShieldCheck, Ticket, Undo2 } from "lucide-react";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 
@@ -9,8 +9,8 @@ export const metadata: Metadata = {
   description: "Encuentra ayuda para tus boletos, compras y solicitudes de reembolso en OSMI.",
 };
 
-const contact = (subject: string) =>
-  `https://wa.me/523345998987?text=${encodeURIComponent(`Hola OSMI, necesito ayuda con: ${subject}.`)}`;
+const supportEnabled = process.env.NEXT_PUBLIC_OSMI_BUYER_SUPPORT_ENABLED === "true" &&
+  process.env.NEXT_PUBLIC_OSMI_GUEST_PURCHASE_RECOVERY_ENABLED === "true";
 
 export default function HelpPage() {
   return (
@@ -21,7 +21,7 @@ export default function HelpPage() {
           <p className="mb-3 text-xs font-bold uppercase tracking-[0.24em] text-accent">Estamos contigo</p>
           <h1 className="text-4xl font-black tracking-tight text-foreground sm:text-5xl">Ayuda que acompaña tu experiencia</h1>
           <p className="mt-5 text-base leading-relaxed text-muted sm:text-lg">
-            Si tienes una duda sobre tu compra, tus boletos o un evento, elige el tema para contactar al equipo de OSMI.
+            Encuentra aquí las opciones disponibles para consultar tus boletos y recibir atención.
             Conserva tu número de orden para que podamos ubicar tu caso. Nunca compartas contraseñas ni datos completos de tu tarjeta.
           </p>
         </div>
@@ -42,34 +42,26 @@ export default function HelpPage() {
           <article className="glass-card p-6 sm:p-8">
             <Undo2 className="mb-5 text-secondary" size={28} aria-hidden="true" />
             <h2 className="text-xl font-bold">Solicitar revisión de reembolso</h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted">Cuéntanos el evento, número de orden y motivo. Revisaremos las condiciones de tu compra y el estado del evento antes de confirmar si procede una devolución.</p>
-            <a href={contact("una solicitud de reembolso")} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/20 px-5 py-2.5 text-sm font-bold text-foreground hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-secondary">
-              Solicitar revisión <ArrowUpRight size={16} aria-hidden="true" />
-            </a>
+            <p className="mt-2 text-sm leading-relaxed text-muted">Una solicitud de entrega de boletos no inicia un reembolso.</p>
+            {process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && (
+              <Link href="/refunds/follow-up" className="mt-4 inline-flex min-h-11 items-center font-semibold text-primary underline">Seguir un reembolso</Link>
+            )}
           </article>
 
           <article className="glass-card p-6 sm:p-8">
             <MessageCircle className="mb-5 text-accent" size={28} aria-hidden="true" />
             <h2 className="text-xl font-bold">Atención y seguimiento</h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted">¿No llegó tu confirmación o tienes un problema de acceso? Escríbenos para revisar tu caso con el equipo.</p>
-            <a href={contact("mi compra o mis boletos")} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/20 px-5 py-2.5 text-sm font-bold text-foreground hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-              Contactar soporte <ArrowUpRight size={16} aria-hidden="true" />
-            </a>
+            <p className="mt-2 text-sm leading-relaxed text-muted">¿No recibiste tus boletos o perdiste acceso al correo de compra?</p>
+            {supportEnabled ? (
+              <Link href="/ayuda/boletos" className="mt-4 inline-flex min-h-11 items-center font-semibold text-primary underline">Abrir o consultar una solicitud</Link>
+            ) : <p className="mt-4 text-sm text-muted">El formulario de atención web todavía no está disponible.</p>}
           </article>
 
-          <article className="glass-card p-6 sm:p-8">
-            <HeartHandshake className="mb-5 text-success" size={28} aria-hidden="true" />
-            <h2 className="text-xl font-bold">Quejas y sugerencias</h2>
-            <p className="mt-2 text-sm leading-relaxed text-muted">Tu opinión nos ayuda a mejorar. Describe qué ocurrió y cómo podemos ayudarte; si ya tienes una conversación, indícanos su referencia.</p>
-            <a href={contact("una queja o sugerencia")} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/20 px-5 py-2.5 text-sm font-bold text-foreground hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-success">
-              Enviar comentario <ArrowUpRight size={16} aria-hidden="true" />
-            </a>
-          </article>
         </div>
 
         <aside className="mt-8 flex items-start gap-3 rounded-2xl border border-accent/20 bg-accent/5 p-5 text-sm text-muted">
           <ShieldCheck className="shrink-0 text-accent" size={20} aria-hidden="true" />
-          <p>Una solicitud no cancela automáticamente la orden ni garantiza un reembolso. Si el evento cambió o fue cancelado, contacta al equipo para revisar las opciones que correspondan.</p>
+          <p>Una solicitud no cancela automáticamente la orden ni garantiza un reembolso.</p>
         </aside>
       </main>
       <Footer />

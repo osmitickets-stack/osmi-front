@@ -238,7 +238,7 @@ export default function RecoverGuestTicketsPage() {
           </nav>}
         </section>}
       </>}
-      <p className="mt-8 text-sm text-muted">Si ya no tienes acceso al correo original, <Link href="/ayuda" className="font-semibold text-primary underline">consulta las opciones de ayuda</Link>.</p>
+      <p className="mt-8 text-sm text-muted">Si ya no tienes acceso al correo original, <Link href={process.env.NEXT_PUBLIC_OSMI_BUYER_SUPPORT_ENABLED === "true" ? "/ayuda/boletos" : "/ayuda"} className="font-semibold text-primary underline">consulta las opciones de ayuda</Link>.</p>
     </main>
   </div>;
 }
