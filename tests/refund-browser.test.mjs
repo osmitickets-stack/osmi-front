@@ -81,7 +81,7 @@ test("gated refund buyer and admin panels use only synthetic routes and do not b
     if (req.url === `/v1/users/${adminID}` && auth === `Bearer ${adminToken}`) {
       res.end(JSON.stringify({ user_id: adminID, role: "admin", status: "active" })); return;
     }
-    if (req.url === "/v1/tickets" && auth === `Bearer ${buyerToken}`) { res.end('{"tickets":[]}'); return; }
+    if (req.method === "GET" && req.url === "/v1/tickets?page=1&page_size=12" && auth === `Bearer ${buyerToken}`) { res.end('{"tickets":[],"totalPages":0}'); return; }
     if (req.url === "/v1/organizers" && auth === `Bearer ${adminToken}`) { res.end('{"organizers":[]}'); return; }
     if (req.url === "/v1/refund-requests/queue" && auth === `Bearer ${adminToken}` && req.method === "POST") {
       res.end(JSON.stringify({ requests: [{ folio, orderId: orderID, status: refundStatus,
