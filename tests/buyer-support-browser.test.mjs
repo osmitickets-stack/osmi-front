@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, basename, join } from "node:path";
@@ -145,7 +146,24 @@ test("buyer support portal and authorized queue cross the isolated live stack", 
     await until(() => tab.evaluate("location.pathname === '/recuperar-boletos' && document.querySelector('main').innerText.includes('Evento A55')"), "recovered ticket listed");
     assert.equal(await tab.evaluate("[...document.querySelectorAll('main button')].filter(b=>b.textContent.trim()==='Abrir boleto').length"), 1);
     await clickText("Abrir boleto");
-    await until(() => tab.evaluate("!!document.querySelector('main img[src^=\"data:image/png\"]')"), "private QR rendered");
+    const qrSelector = 'main img[src^="data:image/png"]';
+    await until(() => tab.evaluate(`!!document.querySelector(${JSON.stringify(qrSelector)})?.naturalWidth`), "private QR rendered");
+    const decoder = await readFile(createRequire(import.meta.url).resolve("jsqr"), "utf8");
+    await tab.evaluate(decoder + "\n; void 0");
+    const shownCredential = await tab.evaluate(`(() => {
+      const image = document.querySelector(${JSON.stringify(qrSelector)});
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(image, 0, 0);
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      return window.jsQR(pixels.data, canvas.width, canvas.height)?.data;
+    })()`);
+    assert.ok(typeof shownCredential === "string" && shownCredential.startsWith("OSMI-SUPPORT1."));
+    assert.equal((await fetch(bridge + "/scan", {
+      method: "POST", body: JSON.stringify({ credential: shownCredential }),
+    })).status, 200);
     assert.equal(await tab.evaluate("localStorage.length + sessionStorage.length"), 0);
     const grant = (await tab.send("Network.getCookies", { urls: [front + "/api/guest-recovery/tickets"] })).cookies
       .find(cookie => cookie.name === "osmi-guest-purchases");
