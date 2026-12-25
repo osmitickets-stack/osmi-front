@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Ticket, Calendar, MapPin } from "lucide-react";
 import { API_BASE_URL } from "@/lib/api";
+import { clearSession, logoutAndRedirect, sessionToken } from "@/lib/browser-session";
 import { TicketRefundPanel } from "@/components/refunds/TicketRefundPanel";
 
 interface UserTicket {
@@ -28,18 +29,20 @@ export default function DashboardPage() {
   const fetchUserTickets = async () => {
     setLoading(true);
     setTicketsError("");
+    setTickets([]);
+    setRefundToken("");
     try {
-      const token = getCookie("token");
+      const token = sessionToken();
       if (!token) {
-		setRefundToken("");
         setTicketsError("Inicia sesión para consultar tus boletos.");
         return;
       }
-	  setRefundToken(token);
       const res = await fetch(`${API_BASE_URL}/v1/tickets`, {
         headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
       });
       if (res.status === 401) {
+        clearSession(token);
         setTicketsError("Tu sesión venció. Inicia sesión de nuevo para consultar tus boletos.");
         return;
       }
@@ -51,7 +54,10 @@ export default function DashboardPage() {
       const filtered = allTickets.filter(
         (t: UserTicket) => t.status === "sold" || t.status === "checked_in" || t.status === "used"
       );
-      setTickets(filtered);
+      if (sessionToken() === token) {
+        setRefundToken(token);
+        setTickets(filtered);
+      }
     } catch {
       setTicketsError("No pudimos cargar tus boletos. Vuelve a intentarlo; tus compras no se han modificado.");
     } finally {
@@ -83,8 +89,8 @@ const formatDate = (dateStr: string): string => {
 
   const handleLogout = () => {
     setRefundToken("");
-    document.cookie = "token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-    router.push("/");
+    setTickets([]);
+    void logoutAndRedirect();
   };
 
   return (
@@ -158,12 +164,4 @@ const formatDate = (dateStr: string): string => {
       </main>
     </div>
   );
-}
-
-function getCookie(name: string): string | null {
-  if (typeof document === "undefined") return null;
-  const value = `; ${document.cookie}`;
-  const parts = value.split(`; ${name}=`);
-  if (parts.length === 2) return parts.pop()?.split(";").shift() || null;
-  return null;
 }

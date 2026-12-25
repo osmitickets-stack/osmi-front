@@ -1,9 +1,16 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, LockKeyhole, Mail, Sparkles, Ticket } from "lucide-react";
 import { api } from "@/lib/api";
+import { storeSession } from "@/lib/browser-session";
+import { useSearchParams } from "next/navigation";
+
+function LogoutNotice() {
+  if (useSearchParams().get("logout") !== "local") return null;
+  return <p role="status" className="mb-4 text-sm text-muted">La sesión se cerró en este navegador. No pudimos confirmar su revocación en el servidor.</p>;
+}
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -22,8 +29,7 @@ export default function LoginPage() {
       if (typeof result?.token !== "string" || !result.token) {
         throw new Error("Login response without token");
       }
-      const maxAge = rememberMe ? 60 * 60 * 24 * 30 : 60 * 60 * 24;
-      document.cookie = `token=${result.token}; path=/; max-age=${maxAge}; SameSite=Lax`;
+      storeSession(result.token, rememberMe);
       window.location.replace("/dashboard");
     } catch {
       setError("No pudimos iniciar sesión. Revisa tu correo y contraseña e inténtalo de nuevo.");
@@ -52,6 +58,7 @@ export default function LoginPage() {
           <Link href="/" className="inline-flex items-center gap-1 text-lg font-black tracking-[-.06em] text-white lg:hidden">OSMI<span className="text-primary">.</span></Link>
         </div>
         <main className="mx-auto flex w-full max-w-[440px] flex-1 flex-col justify-center py-12">
+          <Suspense><LogoutNotice /></Suspense>
           <p className="mb-3 text-xs font-bold uppercase tracking-[.22em] text-primary">Bienvenido a OSMI</p>
           <h1 className="text-4xl font-bold tracking-[-.045em] text-white sm:text-5xl">Qué gusto verte de nuevo.</h1>
           <p className="mt-4 text-sm leading-6 text-muted">Inicia sesión para continuar con tus eventos y boletos.</p>

@@ -5,35 +5,58 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, LogOut, Menu, Search, Ticket, X } from "lucide-react";
 import { API_BASE_URL } from "@/lib/api";
-
-function getCookie(name: string): string | null {
-  if (typeof document === "undefined") return null;
-  return document.cookie.split("; ").find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) ?? null;
-}
+import { logoutAndRedirect, sessionToken } from "@/lib/browser-session";
+import { readCurrentAccount } from "@/lib/current-account";
 
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const [loggedIn, setLoggedIn] = useState(false);
   const [organizer, setOrganizer] = useState(false);
+  const [admin, setAdmin] = useState(false);
+  const [scanner, setScanner] = useState(false);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
 
   useEffect(() => {
-    let cancelled = false;
-    const frame = requestAnimationFrame(() => {
-      const token = getCookie("token");
-      setLoggedIn(Boolean(token));
-      if (!token) { setOrganizer(false); return; }
+    let pending: AbortController | undefined;
+    const refresh = () => {
+      pending?.abort();
+      const controller = new AbortController();
+      pending = controller;
+      const token = sessionToken();
+      const current = () => !controller.signal.aborted && sessionToken() === token;
+      setLoggedIn(false); setOrganizer(false); setAdmin(false); setScanner(false);
+      if (!token) return;
       void (async () => {
         try {
-          const response = await fetch(`${API_BASE_URL}/v1/organizers/me`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+          const options = { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" as const, signal: controller.signal };
+          const user = await readCurrentAccount(token, controller.signal);
+          if (!user || !current()) return;
+          setLoggedIn(true);
+          setAdmin(user.role === "admin");
+          const response = await fetch(`${API_BASE_URL}/v1/organizers/me`, options);
           const data = response.ok ? await response.json() : null;
-          if (!cancelled) setOrganizer(Array.isArray(data?.organizers) && data.organizers.length > 0);
-        } catch { if (!cancelled) setOrganizer(false); }
+          const approved = Array.isArray(data?.organizers) && data.organizers.length > 0;
+          if (!current()) return;
+          setOrganizer(approved);
+          if (approved || user.role === "staff" || user.role === "admin") {
+            const eventsResponse = await fetch(`${API_BASE_URL}/v1/check-in/events`, options);
+            const result = eventsResponse.ok ? await eventsResponse.json() : null;
+            if (current()) setScanner(Array.isArray(result?.events) && result.events.length > 0);
+          }
+        } catch {
+          // Leave the restricted links hidden when authorization could not be checked.
+        }
       })();
-    });
-    return () => { cancelled = true; cancelAnimationFrame(frame); };
+    };
+    const frame = requestAnimationFrame(refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      pending?.abort();
+      cancelAnimationFrame(frame);
+      window.removeEventListener("focus", refresh);
+    };
   }, [pathname]);
 
   const navigateSearch = (event: FormEvent<HTMLFormElement>) => {
@@ -44,12 +67,16 @@ export function Navbar() {
   };
 
   const logout = () => {
-    document.cookie = "token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-    setLoggedIn(false); setOrganizer(false); setOpen(false);
-    router.push("/");
+    setLoggedIn(false); setOrganizer(false); setAdmin(false); setScanner(false); setOpen(false);
+    void logoutAndRedirect();
   };
 
   const linkClass = (active: boolean) => `inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-primary ${active ? "bg-primary/15 text-[#ff86e8]" : "text-white/70 hover:bg-white/[.06] hover:text-white"}`;
+  const restrictedLinks = [
+    { allowed: organizer, href: "/organizador", label: "Mi panel" },
+    { allowed: scanner, href: "/dashboard/scanner", label: "Escáner" },
+    { allowed: admin, href: "/admin", label: "Administración" },
+  ].filter(link => link.allowed);
   return (
     <header className="sticky top-0 z-50 border-b border-white/10 bg-[#080611]/95 backdrop-blur-xl">
       <div className="section-inner flex h-[72px] items-center gap-4 px-4 sm:px-6 lg:px-8">
@@ -69,7 +96,7 @@ export function Navbar() {
           {loggedIn ? (
             <>
               <Link href="/dashboard" className={linkClass(pathname.startsWith("/dashboard"))}><Ticket size={16} className="mr-2" />Mis boletos</Link>
-              {organizer && <Link href="/organizador" className={linkClass(pathname.startsWith("/organizador"))}>Mi panel</Link>}
+              {restrictedLinks.map(link => <Link key={link.href} href={link.href} className={linkClass(pathname.startsWith(link.href))}>{link.label}</Link>)}
               <button type="button" onClick={logout} aria-label="Cerrar sesión" title="Cerrar sesión" className="grid size-11 place-items-center rounded-xl text-muted transition hover:bg-white/[.06] hover:text-white"><LogOut size={18} /></button>
             </>
           ) : (
@@ -86,7 +113,7 @@ export function Navbar() {
         <nav aria-label="Navegación móvil" className="mx-auto grid max-w-xl gap-1">
           {[["Explorar eventos","/events"],["Categorías","/events#categorias"],["Para organizadores","/para-organizadores"],["Ayuda y reembolsos","/ayuda"]].map(([label, href]) => <Link key={href} href={href} onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-white/85 hover:bg-white/[.06]">{label}</Link>)}
           <div className="mt-2 border-t border-white/10 pt-3">
-            {loggedIn ? <><Link href="/dashboard" onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-white">Mis boletos</Link>{organizer && <Link href="/organizador" onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-white">Mi panel</Link>}<button type="button" onClick={logout} className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm text-muted">Cerrar sesión</button></> : <div className="grid grid-cols-2 gap-3"><Link href="/login" onClick={() => setOpen(false)} className="flex min-h-11 items-center justify-center rounded-xl border border-white/20 text-sm font-semibold text-white">Entrar</Link><Link href="/register" onClick={() => setOpen(false)} className="flex min-h-11 items-center justify-center rounded-xl bg-primary text-sm font-bold text-[#16051a]">Crear cuenta</Link></div>}
+            {loggedIn ? <><Link href="/dashboard" onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-white">Mis boletos</Link>{restrictedLinks.map(link => <Link key={link.href} href={link.href} onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-white">{link.label}</Link>)}<button type="button" onClick={logout} className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm text-muted">Cerrar sesión</button></> : <div className="grid grid-cols-2 gap-3"><Link href="/login" onClick={() => setOpen(false)} className="flex min-h-11 items-center justify-center rounded-xl border border-white/20 text-sm font-semibold text-white">Entrar</Link><Link href="/register" onClick={() => setOpen(false)} className="flex min-h-11 items-center justify-center rounded-xl bg-primary text-sm font-bold text-[#16051a]">Crear cuenta</Link></div>}
           </div>
         </nav>
       </div>}

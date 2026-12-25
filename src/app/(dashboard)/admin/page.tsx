@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { logoutAndRedirect, sessionToken } from "@/lib/browser-session";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Shield, CheckCircle, XCircle } from "lucide-react";
 import { API_BASE_URL } from "@/lib/api";
@@ -16,21 +16,23 @@ interface OrganizerRequest {
 }
 
 export default function AdminPage() {
-  const router = useRouter();
   const [requests, setRequests] = useState<OrganizerRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [refundToken, setRefundToken] = useState("");
 
   const fetchRequests = async () => {
     try {
-      const token = getCookie("token");
-      setRefundToken(token || "");
+      const token = sessionToken();
       const res = await fetch(`${API_BASE_URL}/v1/organizers`, {
         headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
       });
       if (res.ok) {
         const data = await res.json();
-        setRequests(data.organizers || []);
+        if (sessionToken() === token) {
+          setRefundToken(token);
+          setRequests(data.organizers || []);
+        }
       }
     } catch {
     } finally {
@@ -40,15 +42,15 @@ export default function AdminPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const token = getCookie("token");
+    const token = sessionToken();
     void fetch(`${API_BASE_URL}/v1/organizers`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal })
-      .then(async res => { if (!res.ok) return; const data = await res.json(); if (!controller.signal.aborted) { setRefundToken(token || ""); setRequests(data.organizers || []); } })
+      .then(async res => { if (!res.ok) return; const data = await res.json(); if (!controller.signal.aborted && sessionToken() === token) { setRefundToken(token); setRequests(data.organizers || []); } })
       .catch(() => {}).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, []);
 
   const handleApprove = async (publicUuid: string) => {
-    const token = getCookie("token");
+    const token = sessionToken();
     await fetch(`${API_BASE_URL}/v1/organizers/${publicUuid}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -58,7 +60,7 @@ export default function AdminPage() {
   };
 
   const handleReject = async (publicUuid: string) => {
-    const token = getCookie("token");
+    const token = sessionToken();
     await fetch(`${API_BASE_URL}/v1/organizers/${publicUuid}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -68,8 +70,9 @@ export default function AdminPage() {
   };
 
   const handleLogout = () => {
-    document.cookie = "token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-    router.push("/");
+    setRefundToken("");
+    setRequests([]);
+    void logoutAndRedirect();
   };
 
   return (
@@ -128,12 +131,4 @@ export default function AdminPage() {
       </main>
     </div>
   );
-}
-
-function getCookie(name: string): string | null {
-  if (typeof document === "undefined") return null;
-  const value = `; ${document.cookie}`;
-  const parts = value.split(`; ${name}=`);
-  if (parts.length === 2) return parts.pop()?.split(";").shift() || null;
-  return null;
 }

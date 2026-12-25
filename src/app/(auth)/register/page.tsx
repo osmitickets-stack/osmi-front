@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api";
+import { storeSession } from "@/lib/browser-session";
 import { AccountCreatedLoginError, confirmCustomerRegistrationAndLogin, startCustomerRegistration } from "@/lib/customer-auth";
 import { 
   Lock, 
@@ -116,7 +117,7 @@ export default function RegisterPage() {
         setError("Este correo ya tiene una cuenta. Puedes iniciar sesión con tu contraseña.");
         return;
       }
-      document.cookie = `token=${token}; path=/; max-age=${60 * 60 * 24 * 30}; SameSite=Lax`;
+      storeSession(token);
       window.location.replace("/dashboard");
     } catch (error) {
       if (error instanceof AccountCreatedLoginError) {
