@@ -236,19 +236,19 @@ export default function PrensaPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <div className="bg-white/5 rounded-2xl p-4 text-center border border-white/5 hover:border-primary/20 transition-all">
               <span className="text-2xl font-black text-gradient">Forbes</span>
-              <p className="text-xs text-muted-dark mt-1">"Revolución digital"</p>
+              <p className="text-xs text-muted-dark mt-1">&quot;Revolución digital&quot;</p>
             </div>
             <div className="bg-white/5 rounded-2xl p-4 text-center border border-white/5 hover:border-primary/20 transition-all">
               <span className="text-2xl font-black text-gradient">TechCrunch</span>
-              <p className="text-xs text-muted-dark mt-1">"Innovación en ticketing"</p>
+              <p className="text-xs text-muted-dark mt-1">&quot;Innovación en ticketing&quot;</p>
             </div>
             <div className="bg-white/5 rounded-2xl p-4 text-center border border-white/5 hover:border-primary/20 transition-all">
               <span className="text-2xl font-black text-gradient">El País</span>
-              <p className="text-xs text-muted-dark mt-1">"El futuro de los eventos"</p>
+              <p className="text-xs text-muted-dark mt-1">&quot;El futuro de los eventos&quot;</p>
             </div>
             <div className="bg-white/5 rounded-2xl p-4 text-center border border-white/5 hover:border-primary/20 transition-all">
               <span className="text-2xl font-black text-gradient">Billboard</span>
-              <p className="text-xs text-muted-dark mt-1">"Música y tecnología"</p>
+              <p className="text-xs text-muted-dark mt-1">&quot;Música y tecnología&quot;</p>
             </div>
           </div>
         </div>

@@ -17,7 +17,8 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { API_BASE_URL } from "@/lib/api";
+import { sessionToken } from "@/lib/browser-session";
+import { readCurrentAccount } from "@/lib/current-account";
 
 type HomeShellProps = { children: ReactNode };
 
@@ -39,11 +40,6 @@ const sectionNavigation = [
   { id: "minijuegos", label: "Minijuegos", icon: Gamepad2 },
   { id: "organizadores", label: "Organizadores", icon: BriefcaseBusiness },
 ] as const;
-
-function getCookie(name: string): string | null {
-  if (typeof document === "undefined") return null;
-  return document.cookie.split("; ").find((part) => part.startsWith(`${name}=`))?.slice(name.length + 1) ?? null;
-}
 
 function profileInitials(profile: ProfileSummary): string {
   const source = profile.name || profile.email || "OSMI";
@@ -109,28 +105,15 @@ export function HomeShell({ children }: HomeShellProps) {
   useEffect(() => {
     let cancelled = false;
     const frame = window.requestAnimationFrame(() => {
-      const token = getCookie("token");
+      const token = sessionToken();
       if (!token) return;
-      let tokenEmail = "";
-      let tokenName = "";
-      try {
-        const payload = JSON.parse(atob(token.split(".")[1] ?? "")) as Record<string, unknown>;
-        tokenEmail = typeof payload.email === "string" ? payload.email : "";
-        tokenName = typeof payload.name === "string" ? payload.name : "";
-      } catch {
-        // El endpoint autenticado sigue siendo la fuente de verdad.
-      }
-      setProfile({ loggedIn: true, name: tokenName, email: tokenEmail });
       void (async () => {
         try {
-          const response = await fetch(`${API_BASE_URL}/v1/auth/me`, { headers: { Authorization: `Bearer ${token}` } });
-          if (!response.ok) return;
-          const data = await response.json() as Record<string, unknown>;
-          const rawAvatar = [data.avatar_url, data.avatarUrl, data.profile_image_url, data.profileImageUrl].find((value) => typeof value === "string") as string | undefined;
-          const avatarUrl = rawAvatar && /^https:\/\//i.test(rawAvatar) ? rawAvatar : undefined;
-          const name = [data.name, data.full_name, data.display_name, data.username].find((value) => typeof value === "string" && value.trim()) as string | undefined;
-          const email = typeof data.email === "string" ? data.email : tokenEmail;
-          if (!cancelled) setProfile({ loggedIn: true, name: name ?? tokenName, email, avatarUrl });
+          const user = await readCurrentAccount(token, AbortSignal.timeout(5000));
+          if (user && !cancelled && sessionToken() === token) {
+            const avatarUrl = user.avatarUrl?.startsWith("https://") ? user.avatarUrl : undefined;
+            setProfile({ loggedIn: true, name: user.name ?? "", email: user.email ?? "", avatarUrl });
+          }
         } catch {
           // La navegación sigue disponible aunque falle el resumen del perfil.
         }

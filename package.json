@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
+    "test:auth": "node --experimental-strip-types --test tests/api-errors.test.mjs tests/customer-auth.test.mjs tests/checkout-flow.test.mjs tests/purchase-confirmation.test.mjs",
     "start": "next start",
     "lint": "eslint"
   },

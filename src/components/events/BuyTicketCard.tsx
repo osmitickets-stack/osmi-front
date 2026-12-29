@@ -68,8 +68,7 @@ export default function BuyTicketCard({
         if (mounted) {
           setTicketTypes(data.ticketTypes || []);
         }
-      } catch (error) {
-        console.error(error);
+      } catch {
       } finally {
         if (mounted) {
           setLoadingTypes(false);

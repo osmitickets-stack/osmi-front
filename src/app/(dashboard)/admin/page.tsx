@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { logoutAndRedirect, sessionToken } from "@/lib/browser-session";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Shield, CheckCircle, XCircle } from "lucide-react";
 import { API_BASE_URL } from "@/lib/api";
+import { RefundAdminPanel } from "@/components/refunds/RefundAdminPanel";
 
 interface OrganizerRequest {
   public_uuid: string;
@@ -15,33 +16,41 @@ interface OrganizerRequest {
 }
 
 export default function AdminPage() {
-  const router = useRouter();
   const [requests, setRequests] = useState<OrganizerRequest[]>([]);
   const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    fetchRequests();
-  }, []);
+  const [refundToken, setRefundToken] = useState("");
 
   const fetchRequests = async () => {
     try {
-      const token = getCookie("token");
+      const token = sessionToken();
       const res = await fetch(`${API_BASE_URL}/v1/organizers`, {
         headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
       });
       if (res.ok) {
         const data = await res.json();
-        setRequests(data.organizers || []);
+        if (sessionToken() === token) {
+          setRefundToken(token);
+          setRequests(data.organizers || []);
+        }
       }
-    } catch (err) {
-      console.error("Error fetching requests:", err);
+    } catch {
     } finally {
       setLoading(false);
     }
   };
 
+  useEffect(() => {
+    const controller = new AbortController();
+    const token = sessionToken();
+    void fetch(`${API_BASE_URL}/v1/organizers`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controller.signal })
+      .then(async res => { if (!res.ok) return; const data = await res.json(); if (!controller.signal.aborted && sessionToken() === token) { setRefundToken(token); setRequests(data.organizers || []); } })
+      .catch(() => {}).finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, []);
+
   const handleApprove = async (publicUuid: string) => {
-    const token = getCookie("token");
+    const token = sessionToken();
     await fetch(`${API_BASE_URL}/v1/organizers/${publicUuid}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -51,7 +60,7 @@ export default function AdminPage() {
   };
 
   const handleReject = async (publicUuid: string) => {
-    const token = getCookie("token");
+    const token = sessionToken();
     await fetch(`${API_BASE_URL}/v1/organizers/${publicUuid}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -61,8 +70,9 @@ export default function AdminPage() {
   };
 
   const handleLogout = () => {
-    document.cookie = "token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
-    router.push("/");
+    setRefundToken("");
+    setRequests([]);
+    void logoutAndRedirect();
   };
 
   return (
@@ -116,15 +126,11 @@ export default function AdminPage() {
             <p className="text-muted">No hay solicitudes pendientes</p>
           </div>
         )}
+        {process.env.NEXT_PUBLIC_OSMI_BUYER_SUPPORT_ENABLED === "true" && refundToken &&
+          <a href="/soporte/bandeja" className="mt-5 inline-block font-semibold text-primary underline">Bandeja de atención de boletos</a>}
+        {process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && refundToken &&
+          <RefundAdminPanel token={refundToken} />}
       </main>
     </div>
   );
-}
-
-function getCookie(name: string): string | null {
-  if (typeof document === "undefined") return null;
-  const value = `; ${document.cookie}`;
-  const parts = value.split(`; ${name}=`);
-  if (parts.length === 2) return parts.pop()?.split(";").shift() || null;
-  return null;
 }

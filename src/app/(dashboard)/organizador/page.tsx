@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Navbar } from "@/components/navigation/Navbar";
@@ -36,28 +36,43 @@ import {
 } from "lucide-react";
 
 interface Event {
-  id: string;
   public_id: string;
   name: string;
-  description: string;
   start_date: string;
-  end_date: string;
   location: string;
   cover_image_url: string | null;
-  status: "draft" | "pending" | "published" | "cancelled" | "finished";
+  status: string;
   tickets_sold: number;
-  total_capacity: number;
-  revenue: number;
-  created_at: string;
 }
 
 interface OrganizerStats {
   total_events: number;
   total_tickets_sold: number;
-  total_revenue: number;
-  active_events: number;
   pending_events: number;
   published_events: number;
+}
+
+// The Gateway emits protobuf JSON field names in lower camel case. Reject an
+// incomplete event instead of presenting invented names, states or counts.
+function parseEvent(value: unknown): Event {
+  if (!value || typeof value !== "object") throw new Error("invalid event response");
+  const item = value as Record<string, unknown>;
+  const soldCount = item.ticketsSold === undefined ? 0 : item.ticketsSold;
+  if (typeof item.publicId !== "string" || !item.publicId ||
+      typeof item.name !== "string" || typeof item.startDate !== "string" ||
+      typeof item.status !== "string" || !item.status ||
+      typeof soldCount !== "number" || !Number.isSafeInteger(soldCount) || soldCount < 0) {
+    throw new Error("incomplete event response");
+  }
+  return {
+    public_id: item.publicId,
+    name: item.name,
+    start_date: item.startDate,
+    location: typeof item.location === "string" ? item.location : "",
+    cover_image_url: typeof item.imageUrl === "string" && item.imageUrl ? item.imageUrl : null,
+    status: item.status,
+    tickets_sold: soldCount,
+  };
 }
 
 function getCookie(name: string): string | null {
@@ -76,8 +91,6 @@ export default function OrganizadorDashboardPage() {
   const [stats, setStats] = useState<OrganizerStats>({
     total_events: 0,
     total_tickets_sold: 0,
-    total_revenue: 0,
-    active_events: 0,
     pending_events: 0,
     published_events: 0,
   });
@@ -85,13 +98,7 @@ export default function OrganizadorDashboardPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
 
-  useEffect(() => {
-    fetchOrganizerData();
-  }, []);
-
-  const fetchOrganizerData = async () => {
-    setLoading(true);
-    setError(null);
+  const readOrganizerData = useCallback(async () => {
 
     try {
       const token = getCookie("token");
@@ -100,141 +107,115 @@ export default function OrganizadorDashboardPage() {
         return;
       }
 
-      // Obtener datos del organizador
-      const payload = JSON.parse(atob(token.split(".")[1]));
-      const userId = payload.user_id;
-
-      // Obtener el organizer_id
       const orgRes = await fetch(
-        `${API_BASE_URL}/v1/organizers?user_id=${userId}`,
+        `${API_BASE_URL}/v1/organizers/me`,
         {
           headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
         }
       );
+      if (!orgRes.ok) {
+        throw new Error("profile unavailable");
+      }
       const orgData = await orgRes.json();
-      const organizerId = orgData.organizers?.[0]?.public_uuid;
-
-      if (!organizerId) {
-        setError("No tienes perfil de organizador. Regístrate primero.");
-        setLoading(false);
-        return;
+      const organizerIds = Array.isArray(orgData.organizers)
+        ? orgData.organizers.map((org: { publicUuid?: unknown }) => org.publicUuid)
+        : [];
+      if (organizerIds.length === 0) {
+        throw new Error("profile unavailable");
+      }
+      if (organizerIds.some((id: unknown) => typeof id !== "string" || !id)) {
+        throw new Error("invalid organizer response");
       }
 
-      // Obtener eventos del organizador
-      const eventsRes = await fetch(
-        `${API_BASE_URL}/v1/events?organizer_id=${organizerId}`,
-        {
-          headers: { Authorization: `Bearer ${token}` },
+      const eventsData: Event[] = [];
+      const seen = new Set<string>();
+      for (const organizerId of organizerIds as string[]) {
+        for (let page = 1; page <= 100; page++) {
+          const eventsRes = await fetch(
+            `${API_BASE_URL}/v1/events?organizer_id=${encodeURIComponent(organizerId)}&page=${page}&page_size=100`,
+            { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }
+          );
+          if (!eventsRes.ok) throw new Error("event list unavailable");
+          const data = await eventsRes.json();
+          if (!Array.isArray(data.events)) throw new Error("invalid event list");
+          for (const rawEvent of data.events) {
+            const event = parseEvent(rawEvent);
+            if (!seen.has(event.public_id)) {
+              seen.add(event.public_id);
+              eventsData.push(event);
+            }
+          }
+          const totalPages = typeof data.totalPages === "number" ? data.totalPages : 1;
+          if (!Number.isSafeInteger(totalPages) || totalPages < 0 || totalPages > 100) {
+            throw new Error("event list exceeds supported size");
+          }
+          if (page >= totalPages) break;
         }
-      );
-      
-      let eventsData = [];
-      if (eventsRes.ok) {
-        const data = await eventsRes.json();
-        eventsData = data.events || [];
-      } else {
-        // Si no hay eventos, usar datos de ejemplo
-        eventsData = [
-          {
-            id: "1",
-            public_id: "evento-1",
-            name: "Colabora con Desfragmentado",
-            description: "Grabá una canción, produce un tema o colaborá con el artista",
-            start_date: "2026-08-08T21:32:00Z",
-            end_date: "2026-08-09T00:00:00Z",
-            location: "Estudio Frequency404",
-            cover_image_url: "https://res.cloudinary.com/dkasxv8fj/image/upload/v1779219665/WhatsApp_Image_2026-05-09_at_2.02.54_PM_mxqy93.jpg",
-            status: "published",
-            tickets_sold: 45,
-            total_capacity: 100,
-            revenue: 125000,
-            created_at: "2026-08-01T00:00:00Z",
-          },
-          {
-            id: "2",
-            public_id: "evento-2",
-            name: "Concierto de Rap en el Centro",
-            description: "Noche de hip hop con artistas locales",
-            start_date: "2026-09-15T20:00:00Z",
-            end_date: "2026-09-15T23:00:00Z",
-            location: "Foro Independencia",
-            cover_image_url: null,
-            status: "pending",
-            tickets_sold: 0,
-            total_capacity: 50,
-            revenue: 0,
-            created_at: "2026-08-10T00:00:00Z",
-          },
-          {
-            id: "3",
-            public_id: "evento-3",
-            name: "Festival de Música Independiente",
-            description: "El festival más esperado del año",
-            start_date: "2026-10-20T12:00:00Z",
-            end_date: "2026-10-22T23:00:00Z",
-            location: "Parque Metropolitano",
-            cover_image_url: null,
-            status: "draft",
-            tickets_sold: 0,
-            total_capacity: 200,
-            revenue: 0,
-            created_at: "2026-08-12T00:00:00Z",
-          },
-        ];
       }
 
-      setEvents(eventsData);
+
 
       // Calcular estadísticas
-      const published = eventsData.filter((e: Event) => e.status === "published");
+      const published = eventsData.filter((e: Event) => e.status === "published" || e.status === "live");
       const pending = eventsData.filter((e: Event) => e.status === "pending");
       
-      setStats({
+      return { events: eventsData, stats: {
         total_events: eventsData.length,
         total_tickets_sold: eventsData.reduce((sum: number, e: Event) => sum + e.tickets_sold, 0),
-        total_revenue: eventsData.reduce((sum: number, e: Event) => sum + e.revenue, 0),
-        active_events: eventsData.filter((e: Event) => e.status === "published" || e.status === "draft").length,
         pending_events: pending.length,
         published_events: published.length,
-      });
+      } };
 
-    } catch (err: any) {
-      console.error("Error fetching organizer data:", err);
-      setError(err.message || "Error al cargar los datos");
-    } finally {
-      setLoading(false);
+    } catch {
+      throw new Error("organizer data unavailable");
     }
+  }, [router]);
+
+  const applyOrganizerData = useCallback((result: Awaited<ReturnType<typeof readOrganizerData>>) => {
+    if (result) { setEvents(result.events); setStats(result.stats); setError(null); }
+    setLoading(false);
+  }, []);
+  const failOrganizerData = () => {
+    setEvents([]); setStats({ total_events: 0, total_tickets_sold: 0, pending_events: 0, published_events: 0 });
+    setError("No pudimos verificar tu perfil o cargar tus eventos. Inténtalo de nuevo."); setLoading(false);
   };
+  const fetchOrganizerData = () => { setLoading(true); void readOrganizerData().then(applyOrganizerData).catch(failOrganizerData); };
+  useEffect(() => {
+    let active = true;
+    void readOrganizerData().then(result => { if (active) applyOrganizerData(result); }).catch(() => { if (active) failOrganizerData(); });
+    return () => { active = false; };
+  }, [readOrganizerData, applyOrganizerData]);
 
   const getStatusColor = (status: string) => {
     switch (status) {
-      case "published": return "text-success bg-success/10 border-success/20";
+      case "published": case "live": return "text-success bg-success/10 border-success/20";
       case "pending": return "text-warning bg-warning/10 border-warning/20";
       case "draft": return "text-muted bg-white/5 border-white/10";
       case "cancelled": return "text-danger bg-danger/10 border-danger/20";
-      case "finished": return "text-muted-dark bg-white/5 border-white/5";
+      case "completed": return "text-muted-dark bg-white/5 border-white/5";
       default: return "text-muted bg-white/5 border-white/10";
     }
   };
 
   const getStatusIcon = (status: string) => {
     switch (status) {
-      case "published": return <CheckCircle size={14} />;
+      case "published": case "live": return <CheckCircle size={14} />;
       case "pending": return <Clock size={14} />;
       case "draft": return <EyeOff size={14} />;
       case "cancelled": return <AlertCircle size={14} />;
-      case "finished": return <CheckCircle size={14} />;
+      case "completed": return <CheckCircle size={14} />;
       default: return <AlertCircle size={14} />;
     }
   };
 
   const getStatusLabel = (status: string) => {
     switch (status) {
-      case "published": return "Publicado";
+      case "published": case "live": return "Publicado";
       case "pending": return "En revisión";
       case "draft": return "Borrador";
       case "cancelled": return "Cancelado";
-      case "finished": return "Finalizado";
+      case "completed": return "Finalizado";
       default: return status;
     }
   };
@@ -245,10 +226,6 @@ export default function OrganizadorDashboardPage() {
       month: "short",
       year: "numeric",
     });
-  };
-
-  const formatCurrency = (amount: number) => {
-    return `$${amount.toLocaleString("es-MX")}`;
   };
 
   const filteredEvents = events.filter((event) => {
@@ -349,7 +326,7 @@ export default function OrganizadorDashboardPage() {
           <div className="glass-card p-5 border border-white/5 hover:border-primary/20 transition-all duration-300">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs text-muted-dark">Boletos vendidos</p>
+                <p className="text-xs text-muted-dark">Boletos vigentes</p>
                 <p className="text-2xl font-black text-foreground">{stats.total_tickets_sold}</p>
               </div>
               <div className="w-10 h-10 rounded-full bg-secondary/10 flex items-center justify-center">
@@ -361,8 +338,8 @@ export default function OrganizadorDashboardPage() {
           <div className="glass-card p-5 border border-white/5 hover:border-primary/20 transition-all duration-300">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-xs text-muted-dark">Ingresos totales</p>
-                <p className="text-2xl font-black text-gradient">{formatCurrency(stats.total_revenue)}</p>
+                <p className="text-xs text-muted-dark">Ingresos</p>
+                <p className="text-sm font-semibold text-muted">No disponibles</p>
               </div>
               <div className="w-10 h-10 rounded-full bg-accent/10 flex items-center justify-center">
                 <TrendingUp size={18} className="text-accent" />
@@ -419,7 +396,7 @@ export default function OrganizadorDashboardPage() {
                 <option value="published">Publicados</option>
                 <option value="pending">En revisión</option>
                 <option value="draft">Borradores</option>
-                <option value="finished">Finalizados</option>
+                <option value="completed">Finalizados</option>
               </select>
 
               {/* View toggle */}
@@ -445,7 +422,7 @@ export default function OrganizadorDashboardPage() {
           </div>
 
           {/* Lista de eventos */}
-          {filteredEvents.length === 0 ? (
+          {!error && filteredEvents.length === 0 ? (
             <div className="text-center py-12">
               <div className="w-16 h-16 rounded-full bg-white/5 flex items-center justify-center mx-auto mb-4">
                 <Calendar size={32} className="text-muted-dark" />
@@ -460,11 +437,11 @@ export default function OrganizadorDashboardPage() {
                 Crear primer evento
               </Link>
             </div>
-          ) : (
+          ) : !error ? (
             <div className={viewMode === "grid" ? "grid sm:grid-cols-2 lg:grid-cols-3 gap-4" : "space-y-3"}>
               {filteredEvents.map((event) => (
                 <div
-                  key={event.id}
+                  key={event.public_id}
                   className={`glass-card border border-white/5 hover:border-primary/20 transition-all duration-300 hover:glow-primary ${
                     viewMode === "grid" ? "p-5" : "p-4 flex flex-col sm:flex-row sm:items-center gap-4"
                   }`}
@@ -518,13 +495,8 @@ export default function OrganizadorDashboardPage() {
                       <div className="flex items-center gap-4 text-xs">
                         <span className="text-muted">
                           <Ticket size={12} className="inline mr-1" />
-                          {event.tickets_sold} vendidos
+                          {event.tickets_sold} boletos vigentes
                         </span>
-                        {event.revenue > 0 && (
-                          <span className="text-primary font-semibold">
-                            {formatCurrency(event.revenue)}
-                          </span>
-                        )}
                       </div>
                     )}
 
@@ -532,13 +504,8 @@ export default function OrganizadorDashboardPage() {
                       <div className="flex flex-wrap items-center gap-4 text-xs text-muted">
                         <span>
                           <Ticket size={12} className="inline mr-1" />
-                          {event.tickets_sold} boletos vendidos
+                          {event.tickets_sold} boletos vigentes
                         </span>
-                        {event.revenue > 0 && (
-                          <span className="text-primary font-semibold">
-                            {formatCurrency(event.revenue)}
-                          </span>
-                        )}
                       </div>
                     )}
                   </div>
@@ -552,16 +519,12 @@ export default function OrganizadorDashboardPage() {
                       <Eye size={16} />
                     </Link>
                     <Link
-                      href={`/organizador/eventos/${event.public_id}/editar`}
+                      href={`/organizador/eventos/${event.public_id}`}
+                      aria-label={`Editar ${event.name}`}
                       className="p-2 rounded-xl hover:bg-white/5 transition-colors text-muted hover:text-foreground"
                     >
                       <Edit size={16} />
                     </Link>
-                    <button
-                      className="p-2 rounded-xl hover:bg-white/5 transition-colors text-muted hover:text-danger"
-                    >
-                      <Trash2 size={16} />
-                    </button>
                     {event.status === "published" && (
                       <Link
                         href={`/events/${event.public_id}`}
@@ -575,11 +538,11 @@ export default function OrganizadorDashboardPage() {
                 </div>
               ))}
             </div>
-          )}
+          ) : null}
         </div>
 
         {/* ==================== BANNER DE REGISTRO (si no tiene eventos) ==================== */}
-        {events.length === 0 && (
+        {!error && events.length === 0 && (
           <div className="mt-8 glass-card p-8 text-center border border-primary/20 glow-primary">
             <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-primary/10 border border-primary/30 mb-4">
               <Sparkles size={32} className="text-primary" />

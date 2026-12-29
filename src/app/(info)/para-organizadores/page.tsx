@@ -358,7 +358,7 @@ export default function ParaOrganizadoresPage() {
                         </div>
                       </div>
                       <p className="text-xs text-muted-dark">{testimonial.role}</p>
-                      <p className="text-sm text-muted mt-2 leading-relaxed">"{testimonial.quote}"</p>
+                      <p className="text-sm text-muted mt-2 leading-relaxed">&quot;{testimonial.quote}&quot;</p>
                     </div>
                   </div>
                 </div>

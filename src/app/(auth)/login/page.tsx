@@ -1,13 +1,23 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, LockKeyhole, Mail, Sparkles, Ticket } from "lucide-react";
 import { api } from "@/lib/api";
+import { storeSession } from "@/lib/browser-session";
+import { useSearchParams } from "next/navigation";
+
+function SessionNotice() {
+  const params = useSearchParams();
+  const message = params.get("expired") === "1"
+    ? "Tu sesión venció. Inicia sesión de nuevo para consultar tus boletos."
+    : params.get("logout") === "local"
+      ? "La sesión se cerró en este navegador. No pudimos confirmar su revocación en el servidor."
+      : "";
+  return message ? <p role="status" className="mb-4 text-sm text-muted">{message}</p> : null;
+}
 
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -21,9 +31,11 @@ export default function LoginPage() {
     setError("");
     try {
       const result = await api.post<{ token: string }>("/v1/auth/login", { email, password });
-      const maxAge = rememberMe ? 60 * 60 * 24 * 30 : 60 * 60 * 24;
-      document.cookie = `token=${result.token}; path=/; max-age=${maxAge}; SameSite=Lax`;
-      router.push("/dashboard");
+      if (typeof result?.token !== "string" || !result.token) {
+        throw new Error("Login response without token");
+      }
+      storeSession(result.token, rememberMe);
+      window.location.replace("/dashboard");
     } catch {
       setError("No pudimos iniciar sesión. Revisa tu correo y contraseña e inténtalo de nuevo.");
     } finally {
@@ -51,6 +63,7 @@ export default function LoginPage() {
           <Link href="/" className="inline-flex items-center gap-1 text-lg font-black tracking-[-.06em] text-white lg:hidden">OSMI<span className="text-primary">.</span></Link>
         </div>
         <main className="mx-auto flex w-full max-w-[440px] flex-1 flex-col justify-center py-12">
+          <Suspense><SessionNotice /></Suspense>
           <p className="mb-3 text-xs font-bold uppercase tracking-[.22em] text-primary">Bienvenido a OSMI</p>
           <h1 className="text-4xl font-bold tracking-[-.045em] text-white sm:text-5xl">Qué gusto verte de nuevo.</h1>
           <p className="mt-4 text-sm leading-6 text-muted">Inicia sesión para continuar con tus eventos y boletos.</p>
@@ -71,7 +84,7 @@ export default function LoginPage() {
           <p className="mt-8 text-center text-sm text-muted">¿Aún no tienes cuenta? <Link href="/register" className="font-bold text-[#ff80e7] underline-offset-4 hover:underline">Crea una cuenta</Link></p>
         </main>
         <div className="flex flex-wrap justify-center gap-x-6 gap-y-2 border-t border-white/10 pt-5 text-xs text-muted">
-          <Link href="/ayuda" className="hover:text-white">Ayuda</Link><Link href="/docs/privacidad.pdf" className="hover:text-white">Privacidad</Link><Link href="/docs/terminos.pdf" className="hover:text-white">Términos</Link>
+          <Link href="/ayuda" className="hover:text-white">Ayuda</Link><a href="/docs/privacidad.pdf" className="hover:text-white">Privacidad</a><a href="/docs/terminos.pdf" className="hover:text-white">Términos</a>
         </div>
       </div>
     </div>

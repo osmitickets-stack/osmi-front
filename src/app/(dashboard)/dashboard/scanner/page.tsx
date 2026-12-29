@@ -41,6 +41,24 @@ export default function ScannerPage() {
   const selected = events.find(event => event.publicId === state.event);
   const message = state.message ?? (state.result ? resultLabels[state.result] ?? "El servidor no autorizó el acceso. Revisa el boleto con el responsable del evento." : "Valida un boleto para consultar su estado. Todavía no se registrará ningún acceso.");
 
+  // El servidor determina los eventos autorizados. Sin ellos no se muestra el lector.
+  if (loading || listError || events.length === 0) {
+    return <main className="grid min-h-screen place-items-center bg-[#070510] px-4 text-white">
+      <div className="w-full max-w-md rounded-3xl border border-white/10 bg-[#130e21] p-8 text-center">
+        <h1 className="text-2xl font-bold">Control de acceso</h1>
+        <p role={listError ? "alert" : "status"} className="mt-4 text-sm leading-6 text-white/65">
+          {loading ? "Comprobando permisos…" : listError || "No tienes eventos asignados para validar boletos."}
+        </p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          {cursor && !loading && !listError && <button type="button" onClick={() => void loadMore()} className="rounded-xl border border-white/20 px-4 py-2 text-sm">Consultar otros eventos</button>}
+          {listError && <button type="button" onClick={() => void loadMore(true)} className="rounded-xl border border-white/20 px-4 py-2 text-sm">Volver a consultar</button>}
+          <Link href="/dashboard" className="rounded-xl bg-primary px-4 py-2 text-sm font-bold text-[#19051d]">Mis boletos</Link>
+          {listError && <Link href="/login" className="rounded-xl border border-white/20 px-4 py-2 text-sm">Iniciar sesión</Link>}
+        </div>
+      </div>
+    </main>;
+  }
+
   return <div className="min-h-screen bg-slate-950 px-4 py-8 text-slate-100 sm:px-8">
     <div className="mx-auto max-w-5xl space-y-7">
       <header className="flex flex-wrap items-start justify-between gap-4">

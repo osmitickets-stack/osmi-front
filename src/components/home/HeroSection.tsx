@@ -68,7 +68,8 @@ export function HeroSection({ events }: HeroSectionProps) {
   const [search, setSearch] = useState("");
   const featured = events.find((event) => event.image_url) ?? events[0];
   const featuredDate = featured?.start_date;
-  const [countdown, setCountdown] = useState<Countdown>(() => calculateCountdown(featuredDate));
+  // La hora del servidor y la del navegador pueden diferir durante la hidratación.
+  const [countdown, setCountdown] = useState<Countdown>({ days: 0, hours: 0, minutes: 0, seconds: 0 });
   const slide = slides[slideIndex];
 
   useEffect(() => {

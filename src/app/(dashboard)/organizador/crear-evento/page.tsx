@@ -72,7 +72,6 @@ export default function CrearEventoPage() {
     maxAttendees: 0,
     ageRestriction: 0,
     tags: "",
-    status: "draft", // draft, pending, published
   });
 
   // Verificar si el usuario es organizador
@@ -83,18 +82,19 @@ export default function CrearEventoPage() {
       return;
     }
 
-    const payload = JSON.parse(atob(token.split(".")[1]));
-    const userId = payload.user_id;
-
-    fetch(`${API_BASE_URL}/v1/organizers?user_id=${userId}`, {
+    fetch(`${API_BASE_URL}/v1/organizers/me`, {
       headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
     })
-      .then((res) => res.json())
+      .then((res) => {
+        if (!res.ok) throw new Error("organizer profile unavailable");
+        return res.json();
+      })
       .then((data) => {
         const org = data.organizers?.[0];
-        if (org) {
+        if (typeof org?.publicUuid === "string" && org.publicUuid) {
           setIsOrganizer(true);
-          setOrganizerId(org.public_uuid);
+          setOrganizerId(org.publicUuid);
         } else {
           setError("No tienes perfil de organizador. Regístrate primero.");
         }
@@ -177,7 +177,6 @@ export default function CrearEventoPage() {
           max_attendees: parseInt(String(form.maxAttendees)) || 0,
           age_restriction: parseInt(String(form.ageRestriction)) || 0,
           tags: form.tags ? form.tags.split(",").map((t) => t.trim()) : [],
-          status: form.status,
         }),
       });
 
@@ -188,11 +187,10 @@ export default function CrearEventoPage() {
           router.push(`/organizador/eventos/${data.public_id || data.publicId || data.id}`);
         }, 1500);
       } else {
-        const err = await res.json();
-        setError(err.message || "Error al crear el evento");
+        setError("No se pudo crear el evento. Revisa los datos e inténtalo de nuevo.");
       }
-    } catch (err: any) {
-      setError(err.message || "Error de conexión");
+    } catch {
+      setError("No se pudo completar la solicitud. Inténtalo de nuevo.");
     } finally {
       setLoading(false);
     }
@@ -830,42 +828,14 @@ export default function CrearEventoPage() {
                     </span>
                   </label>
 
-                  <label className="flex items-center gap-3 cursor-pointer group">
-                    <div className={`relative w-5 h-5 rounded border transition-all duration-300 ${
-                      form.status === "published"
-                        ? "bg-success border-success"
-                        : "border-white/20 bg-white/5 group-hover:border-white/40"
-                    }`}>
-                      <input
-                        type="checkbox"
-                        name="status"
-                        checked={form.status === "published"}
-                        onChange={(e) => {
-                          setForm(prev => ({
-                            ...prev,
-                            status: e.target.checked ? "published" : "draft"
-                          }));
-                        }}
-                        className="absolute inset-0 opacity-0 cursor-pointer"
-                      />
-                      {form.status === "published" && (
-                        <CheckCircle size={14} className="absolute inset-0 m-auto text-white" />
-                      )}
-                    </div>
-                    <span className="text-sm text-muted group-hover:text-foreground transition-colors flex items-center gap-1">
-                      <Eye size={14} className="text-success" />
-                      Publicar inmediatamente
-                    </span>
-                  </label>
                 </div>
 
                 <div className="bg-warning/5 border border-warning/20 rounded-2xl p-4 flex items-start gap-3">
                   <Info size={18} className="text-warning flex-shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-sm text-warning font-semibold">Publicación en revisión</p>
+                    <p className="text-sm text-warning font-semibold">Se guardará como borrador</p>
                     <p className="text-xs text-muted">
-                      Los eventos pasan por una revisión rápida antes de ser visibles al público. 
-                      Puedes guardar como borrador y publicar después.
+                      El alta crea un borrador. Su publicación requiere una operación separada con permisos vigentes.
                     </p>
                   </div>
                 </div>
