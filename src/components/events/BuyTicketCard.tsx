@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { API_BASE_URL } from "@/lib/api";
+import type { PublicTicketType } from "@/modules/events/public-api";
 import {
   Plus,
   Minus,
@@ -10,16 +10,7 @@ import {
 } from "lucide-react";
 
 import { useCartStore } from "@/store/cart";
-import { useEffect, useState } from "react";
-
-interface TicketType {
-  id: string;
-  name: string;
-  basePrice: number;
-  currency: string;
-  availableQuantity: number;
-  maxPerOrder: number;
-}
+import { useState } from "react";
 
 interface BuyTicketCardProps {
   eventId: string;
@@ -27,6 +18,8 @@ interface BuyTicketCardProps {
   formattedDate: string;
   formattedTime: string;
   location: string;
+  ticketTypes: PublicTicketType[];
+  soldOut: boolean;
 }
 
 export default function BuyTicketCard({
@@ -35,6 +28,8 @@ export default function BuyTicketCard({
   formattedDate,
   formattedTime,
   location,
+  ticketTypes,
+  soldOut,
 }: BuyTicketCardProps) {
   const router = useRouter();
 
@@ -45,43 +40,7 @@ export default function BuyTicketCard({
     updateQuantity,
   } = useCartStore();
 
-  const [ticketTypes, setTicketTypes] = useState<TicketType[]>([]);
-  const [loadingTypes, setLoadingTypes] = useState(true);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-
-    async function fetchTicketTypes() {
-      try {
-        const res = await fetch(
-          `${API_BASE_URL}/v1/ticket-types?event_id=${eventId}`
-        );
-
-        if (!res.ok)
-          throw new Error(
-            "No se pudieron cargar boletos"
-          );
-
-        const data = await res.json();
-
-        if (mounted) {
-          setTicketTypes(data.ticketTypes || []);
-        }
-      } catch {
-      } finally {
-        if (mounted) {
-          setLoadingTypes(false);
-        }
-      }
-    }
-
-    fetchTicketTypes();
-
-    return () => {
-      mounted = false;
-    };
-  }, [eventId]);
 
   const eventTickets = tickets.filter(
     (t) =>
@@ -99,7 +58,7 @@ export default function BuyTicketCard({
     0
   );
 
-  const handleAdd = (type: TicketType) => {
+  const handleAdd = (type: PublicTicketType) => {
     addTicket({
       eventId,
       eventName,
@@ -115,7 +74,7 @@ export default function BuyTicketCard({
   };
 
   const handleQuantity = (
-    type: TicketType,
+    type: PublicTicketType,
     delta: number
   ) => {
     const existing =
@@ -165,17 +124,7 @@ export default function BuyTicketCard({
     }
   };
 
-  if (loadingTypes) {
-    return (
-      <div className="glass-card p-6 space-y-4">
-        <div className="h-5 bg-white/5 rounded animate-pulse" />
-        <div className="h-16 bg-white/5 rounded animate-pulse" />
-        <div className="h-16 bg-white/5 rounded animate-pulse" />
-      </div>
-    );
-  }
-
-  if (!ticketTypes.length) {
+   if (!ticketTypes.length) {
     return (
       <div className="glass-card p-6 text-center">
         <Ticket
@@ -183,7 +132,7 @@ export default function BuyTicketCard({
           size={30}
         />
         <p className="text-sm text-muted">
-          No hay boletos disponibles
+          {soldOut ? "Boletos agotados" : "En este momento no hay boletos a la venta."}
         </p>
       </div>
     );

@@ -8,7 +8,8 @@
       "wip/a5-5-atencion-compradores": false,
       "wip/a5-6-integracion-seguridad": false,
       "main": false,
-      "wip/a5-7-controles-liberacion": false
+      "wip/a5-7-controles-liberacion": false,
+      "wip/a5-7-10-respuestas-http": false
     }
   }
 }

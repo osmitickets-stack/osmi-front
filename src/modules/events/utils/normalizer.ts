@@ -2,6 +2,7 @@
 
 export interface RawEvent {
   id?: string;
+  status?: string;
   publicId?: string;
   public_id?: string;
   name?: string;

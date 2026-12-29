@@ -24,8 +24,8 @@ import { HomeShell } from "@/components/home/HomeShell";
 import { HeroSection } from "@/components/home/HeroSection";
 import { EventCard } from "@/components/ui/EventCard";
 import { Footer } from "@/components/navigation/Footer";
-import { api } from "@/lib/api";
-import { normalizeEvent, type NormalizedEvent, type RawEvent } from "@/modules/events/utils/normalizer";
+import { PublicReadNotice } from "@/components/events/PublicReadNotice";
+import { readEventCatalog } from "@/modules/events/public-api";
 
 export const metadata: Metadata = {
   title: "Eventos y boletos",
@@ -49,18 +49,9 @@ const categories = [
   { label: "Infantiles", slug: "infantiles", icon: Shapes, color: "text-[#71f2c5]", glow: "group-hover:shadow-[0_18px_45px_rgba(80,240,190,.1)]" },
 ];
 
-async function getEvents(): Promise<NormalizedEvent[]> {
-  try {
-    const data = await api.get<{ events?: RawEvent[] } | RawEvent[]>("/v1/events");
-    const raw = Array.isArray(data) ? data : data.events ?? [];
-    return raw.map(normalizeEvent);
-  } catch {
-    return [];
-  }
-}
-
 export default async function HomePage() {
-  const events = await getEvents();
+  const catalog = await readEventCatalog();
+  const events = catalog.ok ? catalog.data : [];
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "WebSite",
@@ -104,10 +95,12 @@ export default async function HomePage() {
           <section id="conciertos" aria-labelledby="events-title" className="scroll-mt-20 border-y border-white/[.055] bg-[#06040f] px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
             <div className="mx-auto w-full max-w-[1460px]">
               <div className="mb-9 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-                <div><p className="mb-3 text-xs font-black uppercase tracking-[.24em] text-[#9d75ff]">En cartelera</p><h2 id="events-title" className="text-3xl font-black tracking-[-.04em] text-white sm:text-5xl">Eventos imperdibles</h2><p className="mt-3 text-sm leading-7 text-white/58 sm:text-base">Boletos disponibles ahora en OSMI.</p></div>
+                <div><p className="mb-3 text-xs font-black uppercase tracking-[.24em] text-[#9d75ff]">En cartelera</p><h2 id="events-title" className="text-3xl font-black tracking-[-.04em] text-white sm:text-5xl">Eventos imperdibles</h2><p className="mt-3 text-sm leading-7 text-white/58 sm:text-base">Consulta los próximos eventos en OSMI.</p></div>
                 <Link href="/events" className="inline-flex min-h-11 items-center gap-2 self-start text-sm font-bold text-white underline decoration-[#ff2bd6]/65 underline-offset-8 transition hover:text-[#ff70e2] sm:self-auto">Ver cartelera completa <ArrowRight size={16} /></Link>
               </div>
-              {events.length ? (
+              {!catalog.ok ? (
+                <PublicReadNotice issue={catalog.issue} subject="la cartelera" />
+              ) : events.length ? (
                 <div role="list" aria-label="Eventos en cartelera" className="flex snap-x snap-mandatory gap-5 overflow-x-auto pb-5 [scrollbar-color:#ff2bd6_#171024] [scrollbar-width:thin]">
                   {events.map((event) => <div role="listitem" key={event.public_id} className="w-[min(84vw,350px)] shrink-0 snap-start sm:w-[330px] xl:w-[350px]"><EventCard event={event} /></div>)}
                 </div>

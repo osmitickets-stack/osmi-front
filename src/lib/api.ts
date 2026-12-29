@@ -15,10 +15,50 @@ interface RequestOptions {
 export class ApiError extends Error {
   readonly status: number;
 
-  constructor(status: number, message: string) {
+  readonly maintenance: boolean;
+
+  constructor(status: number, message: string, maintenance = false) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.maintenance = maintenance;
+  }
+}
+
+class ApiConnectionError extends Error {
+  constructor() {
+    super("No pudimos conectarnos. Inténtalo de nuevo.");
+    this.name = "ApiConnectionError";
+  }
+}
+
+export type PublicReadIssue =
+  | "not-found" | "sign-in" | "forbidden" | "maintenance"
+  | "connection" | "unavailable" | "server";
+
+export type PublicReadResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; issue: PublicReadIssue };
+
+export async function readPublic<T>(endpoint: string, decode: (body: unknown) => T): Promise<PublicReadResult<T>> {
+  try {
+    return { ok: true, data: decode(await request(endpoint, { cache: "no-store" })) };
+  } catch (error) {
+    if (error instanceof ApiConnectionError) return { ok: false, issue: "connection" };
+    if (error instanceof ApiError) {
+      if (error.maintenance) return { ok: false, issue: "maintenance" };
+      switch (error.status) {
+        case 401: return { ok: false, issue: "sign-in" };
+        case 403: return { ok: false, issue: "forbidden" };
+        case 404: return { ok: false, issue: "not-found" };
+        case 408:
+        case 429:
+        case 502:
+        case 503:
+        case 504: return { ok: false, issue: "unavailable" };
+      }
+    }
+    return { ok: false, issue: "server" };
   }
 }
 
@@ -44,17 +84,29 @@ async function request<T = unknown>(endpoint: string, options: RequestOptions = 
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const response = await fetch(url, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-    signal,
-    cache,
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+      signal,
+      cache,
+    });
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    throw new ApiConnectionError();
+  }
 
   if (!response.ok) {
     // La respuesta puede contener datos internos o de terceros. No se muestra ni se registra.
-    throw new ApiError(response.status, publicErrorMessage(response.status));
+    let maintenance = false;
+    if (response.status === 503) {
+      const body: unknown = await response.json().catch(() => null);
+      maintenance = typeof body === "object" && body !== null &&
+        "code" in body && body.code === "OSMI_MAINTENANCE";
+    }
+    throw new ApiError(response.status, publicErrorMessage(response.status), maintenance);
   }
 
   if (response.status === 204) {
