@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { api, ApiError } from "../src/lib/api.ts";
+import { api, ApiError, readPublic } from "../src/lib/api.ts";
 
 const originalFetch = globalThis.fetch;
 const originalConsoleError = console.error;
@@ -35,4 +35,45 @@ test("a server failure returns a safe message and preserves the status", async (
     assert.doesNotMatch(error.message, /internal trace|DO_NOT_EXPOSE/);
     return true;
   });
+});
+
+test("public reads keep maintenance, permission and upstream errors separate", async () => {
+  for (const [status, body, issue] of [
+    [404, { message: "DO_NOT_EXPOSE" }, "not-found"],
+    [401, null, "sign-in"],
+    [403, null, "forbidden"],
+    [503, { code: "OSMI_MAINTENANCE", message: "DO_NOT_EXPOSE" }, "maintenance"],
+    [503, { code: 14, message: "DO_NOT_EXPOSE" }, "unavailable"],
+    [504, null, "unavailable"],
+    [500, { code: "OSMI_MAINTENANCE", message: "DO_NOT_EXPOSE" }, "server"],
+  ]) {
+    globalThis.fetch = async () => new Response(JSON.stringify(body), { status });
+    assert.deepEqual(await readPublic("/v1/events", (data) => data), { ok: false, issue });
+  }
+});
+
+test("public reads distinguish connection failure, invalid response and a successful empty result", async () => {
+  globalThis.fetch = async () => { throw new TypeError("DO_NOT_EXPOSE"); };
+  assert.deepEqual(await readPublic("/v1/events", (data) => data), { ok: false, issue: "connection" });
+
+  globalThis.fetch = async () => new Response("unexpected response");
+  assert.deepEqual(await readPublic("/v1/events", (data) => data), { ok: false, issue: "server" });
+
+  globalThis.fetch = async (_, options) => {
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.headers.Authorization, undefined);
+    return Response.json([]);
+  };
+  assert.deepEqual(await readPublic("/v1/events", (data) => data), { ok: true, data: [] });
+});
+
+test("a canceled API request retains its abort signal and error type", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const canceled = new DOMException("synthetic cancellation", "AbortError");
+  globalThis.fetch = async (_, options) => {
+    assert.equal(options.signal, controller.signal);
+    throw canceled;
+  };
+  await assert.rejects(api.get("/v1/events", undefined, { signal: controller.signal }), (error) => error === canceled);
 });

@@ -8,21 +8,21 @@ import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 import EventMapWrapper from "@/components/events/EventMapWrapper";
 import BuyTicketCard from "@/components/events/BuyTicketCard";
-import { api } from "@/lib/api";
-import { normalizeEvent, type NormalizedEvent, type RawEvent } from "@/modules/events/utils/normalizer";
+import { PublicReadNotice } from "@/components/events/PublicReadNotice";
+import { readEvent, readEventTicketTypes } from "@/modules/events/public-api";
 
-const getEvent = cache(async (publicId: string): Promise<NormalizedEvent | null> => {
-  try {
-    const raw = await api.get<RawEvent>(`/v1/events/${publicId}`);
-    const event = normalizeEvent(raw);
-    return { ...event, latitude: raw.latitude ?? event.latitude, longitude: raw.longitude ?? event.longitude };
-  } catch { return null; }
-});
+const getEvent = cache(readEvent);
 
 export async function generateMetadata({ params }: { params: Promise<{ public_id: string }> }): Promise<Metadata> {
   const { public_id } = await params;
-  const event = await getEvent(public_id);
-  if (!event) return { title: "Evento no encontrado", robots: { index: false } };
+  const result = await getEvent(public_id);
+  if (!result.ok) {
+    return {
+      title: result.issue === "not-found" ? "Evento no encontrado" : "Consulta del evento",
+      robots: { index: false },
+    };
+  }
+  const event = result.data;
   return {
     title: event.name,
     description: event.description?.slice(0, 160) || `Consulta los detalles y boletos para ${event.name} en OSMI.`,
@@ -33,8 +33,22 @@ export async function generateMetadata({ params }: { params: Promise<{ public_id
 
 export default async function EventPage({ params }: { params: Promise<{ public_id: string }> }) {
   const { public_id } = await params;
-  const event = await getEvent(public_id);
-  if (!event) notFound();
+  const result = await getEvent(public_id);
+  if (!result.ok) {
+    if (result.issue === "not-found") notFound();
+    return (
+      <div className="flex min-h-screen flex-col bg-background">
+        <Navbar />
+        <main className="section-inner flex-1 px-4 py-12">
+          <PublicReadNotice issue={result.issue} subject="el evento" />
+          <Link href="/events" className="mt-6 inline-flex min-h-11 items-center text-primary">Volver a eventos</Link>
+        </main>
+        <Footer />
+      </div>
+    );
+  }
+  const event = result.data;
+  const availability = event.soldOut ? null : await readEventTicketTypes(event.public_id);
   const date = new Date(event.start_date);
   const formattedDate = date.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const formattedTime = date.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
@@ -73,7 +87,13 @@ export default async function EventPage({ params }: { params: Promise<{ public_i
               {!hasMap && <p className="mt-5 rounded-xl border border-white/10 bg-white/[.03] p-4 text-sm leading-6 text-muted">El mapa estará disponible cuando el organizador confirme las coordenadas del lugar.</p>}
             </section>
           </div>
-          <div className="min-w-0"><BuyTicketCard eventId={event.public_id} eventName={event.name} formattedDate={formattedDate} formattedTime={formattedTime} location={event.location} /></div>
+          <div className="min-w-0">
+            {availability && !availability.ok ? (
+              <PublicReadNotice issue={availability.issue} subject="la disponibilidad de boletos" />
+            ) : (
+              <BuyTicketCard eventId={event.public_id} eventName={event.name} formattedDate={formattedDate} formattedTime={formattedTime} location={event.location} ticketTypes={availability?.data ?? []} soldOut={event.soldOut} />
+            )}
+          </div>
         </div>
         <div className="section-inner px-4 pb-16 sm:px-6 lg:px-8"><Link href="/events" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary hover:text-white">Explorar más eventos <ArrowLeft size={16} className="rotate-180" /></Link></div>
       </main>
