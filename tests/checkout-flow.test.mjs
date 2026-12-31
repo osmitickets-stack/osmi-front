@@ -34,6 +34,20 @@ function fixture(shared = new Map(), lock = { tail: Promise.resolve() }) {
   return { data, store, shared, lock, coordinator, calls, api };
 }
 
+test("accepted document version is sent once and cannot change across retries", async () => {
+  const f = fixture();
+  const accepted = { ...input, acceptedPolicyVersion: "release-1" };
+  const first = await prepareCheckout(f.api, f.store, accepted, f.coordinator);
+  assert.equal(f.calls[0].body.checkout_policy_version, "release-1");
+  assert.equal(f.calls[0].body.checkout_terms_accepted, true);
+  assert.deepEqual(await prepareCheckout(f.api, f.store, accepted, f.coordinator), first);
+  await assert.rejects(() => prepareCheckout(f.api, f.store, {
+    ...input, acceptedPolicyVersion: "release-2",
+  }, f.coordinator), PendingOrderConflict);
+  await assert.rejects(() => prepareCheckout(f.api, f.store, input, f.coordinator), PendingOrderConflict);
+  assert.deepEqual(f.calls.map(call => call.path), ["/v1/orders", "/v1/payments/intent"]);
+});
+
 test("guest checkout creates only an order and one payment intent, without a customer lookup", async () => {
   const f = fixture();
   const result = await prepareCheckout(f.api, f.store, input, f.coordinator);

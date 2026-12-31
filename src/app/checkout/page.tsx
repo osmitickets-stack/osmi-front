@@ -15,7 +15,8 @@ import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 import { useCartStore } from "@/store/cart";
 import { api } from "@/lib/api";
-import { PendingOrderConflict, browserCheckoutCoordinator, prepareCheckout, reviewAbandonedCheckout } from "@/lib/checkout-flow";
+import { checkoutPolicyPaths } from "@/lib/checkout-policy";
+import { checkoutPolicyKey, PendingOrderConflict, browserCheckoutCoordinator, prepareCheckout, reviewAbandonedCheckout } from "@/lib/checkout-flow";
 import {
   AlertCircle,
   Lock,
@@ -39,6 +40,7 @@ import {
 } from "lucide-react";
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_KEY!);
+const checkoutPolicy = checkoutPolicyPaths(process.env.NEXT_PUBLIC_OSMI_CHECKOUT_POLICY_VERSION);
 
 // ============================================================
 // PASO 1: INFO
@@ -48,11 +50,17 @@ function CheckoutInfoStep({
   isCreatingPayment,
   error,
   onReviewAttempt,
+  documentsReady,
+  termsAccepted,
+  onTermsAccepted,
 }: {
   onContinue: (email: string, name: string) => void;
   isCreatingPayment: boolean;
   error: string | null;
   onReviewAttempt: (() => void) | null;
+  documentsReady: boolean;
+  termsAccepted: boolean;
+  onTermsAccepted: (accepted: boolean) => void;
 }) {
   const { tickets } = useCartStore();
   const storedEmail = useSyncExternalStore(subscribeCheckoutStorage, () => sessionStorage.getItem("osmi_checkout_email") || "", () => "");
@@ -247,6 +255,21 @@ function CheckoutInfoStep({
             </div>
           )}
 
+          <div className="rounded-2xl border border-white/20 p-4 text-sm">
+            <p className="flex flex-wrap gap-x-4 gap-y-2">
+              <a href={checkoutPolicy?.terms ?? "/docs/terminos.pdf"} target="_blank" rel="noreferrer" className="underline">Términos y Condiciones de Compra</a>
+              <a href={checkoutPolicy?.privacy ?? "/docs/privacidad.pdf"} target="_blank" rel="noreferrer" className="underline">Aviso de Privacidad</a>
+            </p>
+            {documentsReady ? (
+              <label className="mt-4 flex items-start gap-3">
+                <input type="checkbox" checked={termsAccepted} onChange={event => onTermsAccepted(event.target.checked)} />
+                Acepto los Términos y Condiciones de Compra.
+              </label>
+            ) : (
+              <p className="mt-3 text-muted">La compra se habilitará cuando estén disponibles los documentos vigentes.</p>
+            )}
+          </div>
+
           {onReviewAttempt && (
             <button type="button" onClick={onReviewAttempt} disabled={isCreatingPayment}
               className="w-full rounded-2xl border border-white/20 px-6 py-3 text-sm font-semibold text-foreground hover:border-primary/50 disabled:opacity-50">
@@ -255,7 +278,7 @@ function CheckoutInfoStep({
           )}
 
           <button
-            disabled={isCreatingPayment}
+            disabled={isCreatingPayment || !documentsReady || !termsAccepted}
             onClick={handleContinue}
             className="group w-full rounded-2xl bg-gradient-to-r from-primary to-secondary px-6 py-4 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-300 hover:shadow-2xl hover:shadow-primary/30"
           >
@@ -566,6 +589,8 @@ function PaymentForm({
 export default function CheckoutPage() {
   const { tickets, addTicket } = useCartStore();
   const [cartRestored, setCartRestored] = useState(false);
+  const [documentsReady, setDocumentsReady] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [step, setStep] = useState<"info" | "payment">("info");
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
@@ -576,6 +601,26 @@ export default function CheckoutPage() {
   const [customerName, setCustomerName] = useState<string>("");
   const creatingPayment = useRef(false);
   const router = useRouter();
+
+  useEffect(() => {
+    if (!checkoutPolicy) return;
+    const controller = new AbortController();
+    const paths = [checkoutPolicy.terms, checkoutPolicy.privacy];
+    void Promise.all(paths.map(async (path) => {
+      const response = await fetch(path, {
+        method: "HEAD",
+        cache: "no-store",
+        redirect: "error",
+        signal: controller.signal,
+      });
+      return response.ok && response.headers.get("content-type")?.split(";")[0] === "application/pdf";
+    })).then(results => {
+      if (!controller.signal.aborted) setDocumentsReady(results.every(Boolean));
+    }).catch(() => {
+      if (!controller.signal.aborted) setDocumentsReady(false);
+    });
+    return () => controller.abort();
+  }, []);
 
   // Recuperar estado al refrescar
   useEffect(() => {
@@ -597,7 +642,8 @@ export default function CheckoutPage() {
       }
       const savedSecret = sessionStorage.getItem("osmi_client_secret");
       const savedOrderId = sessionStorage.getItem("osmi_order_id");
-      if (savedSecret && savedOrderId) {
+      if (savedSecret && savedOrderId && checkoutPolicy &&
+          sessionStorage.getItem(checkoutPolicyKey) === checkoutPolicy.version) {
         setClientSecret(savedSecret);
         setOrderId(savedOrderId);
         setStep("payment");
@@ -622,7 +668,7 @@ export default function CheckoutPage() {
   }, [cartRestored, tickets, router]);
 
   const handleContinue = async (email: string, name: string) => {
-    if (creatingPayment.current) return;
+    if (creatingPayment.current || !checkoutPolicy || !documentsReady || !termsAccepted) return;
     creatingPayment.current = true;
     setIsCreatingPayment(true);
     setError(null);
@@ -638,6 +684,7 @@ export default function CheckoutPage() {
           email, name,
           tickets: tickets.map((ticket) => ({ ticketTypeId: ticket.ticketTypeId, quantity: ticket.quantity })),
           token,
+          acceptedPolicyVersion: checkoutPolicy.version,
         },
           browserCheckoutCoordinator(),
       );
@@ -701,15 +748,18 @@ export default function CheckoutPage() {
   return (
     <div className="min-h-screen flex flex-col bg-black">
       <Navbar />
-      {step === "info" && (
+      {(step === "info" || !documentsReady) && (
         <CheckoutInfoStep
           onContinue={handleContinue}
           isCreatingPayment={isCreatingPayment}
           error={error}
           onReviewAttempt={canReviewAttempt ? handleReviewAttempt : null}
+          documentsReady={documentsReady}
+          termsAccepted={termsAccepted}
+          onTermsAccepted={setTermsAccepted}
         />
       )}
-      {step === "payment" && clientSecret && orderId && (
+      {step === "payment" && documentsReady && clientSecret && orderId && (
         <PaymentStep
           clientSecret={clientSecret}
           orderId={orderId}

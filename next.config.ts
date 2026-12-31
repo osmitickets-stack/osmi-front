@@ -1,4 +1,7 @@
 import type { NextConfig } from "next";
+import { verifyCheckoutDocuments } from "./scripts/verify-checkout-documents.mjs";
+
+verifyCheckoutDocuments(process.cwd(), process.env);
 
 const nextConfig: NextConfig = {
   async headers() {
