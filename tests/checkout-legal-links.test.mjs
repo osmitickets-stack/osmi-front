@@ -1,33 +1,49 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
-import { checkoutPolicyPaths } from "../src/lib/checkout-policy.ts";
-import { GET, HEAD } from "../src/app/docs/[document]/route.ts";
+import { verifyCheckoutDocuments } from "../scripts/verify-checkout-documents.mjs";
 
-test("the two public legal links fail closed with an accessible temporary message", async () => {
-  for (const document of ["terminos.pdf", "privacidad.pdf"]) {
-    const request = new Request(`http://localhost/docs/${document}`);
-    const ctx = { params: Promise.resolve({ document }) };
-    const response = await GET(request, ctx);
-    assert.equal(response.status, 503);
-    assert.equal(response.headers.get("Cache-Control"), "no-store");
-    assert.equal(response.headers.get("X-Robots-Tag"), "noindex, nofollow");
-    assert.match(await response.text(), /Este documento estará disponible pronto/);
-    const head = await HEAD(request, ctx);
-    assert.equal(head.status, 503);
-    assert.equal(await head.text(), "");
+test("the release branch preserves both existing public PDF links while acceptance is dormant", () => {
+  assert.doesNotThrow(() => verifyCheckoutDocuments("/unused", {}));
+  for (const name of ["terminos.pdf", "privacidad.pdf"]) {
+    const file = new URL(`../public/docs/${name}`, import.meta.url);
+    assert.equal(readFileSync(file).subarray(0, 5).toString("ascii"), "%PDF-");
   }
-  assert.equal((await GET(new Request("http://localhost/docs/other"), {
-    params: Promise.resolve({ document: "other" }),
-  })).status, 404);
 });
 
-test("versioned links stay on OSMI and require a safe document identifier", () => {
-  assert.equal(checkoutPolicyPaths(undefined), null);
-  assert.equal(checkoutPolicyPaths("../draft"), null);
-  assert.deepEqual(checkoutPolicyPaths("release-1"), {
-    version: "release-1",
-    terms: "/docs/release-1/terminos.pdf",
-    privacy: "/docs/release-1/privacidad.pdf",
+test("activation requires both versioned PDFs to match the registered archive checksums", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "osmi-document-check-"));
+  const publicDir = join(root, "public");
+  const docsDir = join(publicDir, "docs");
+  const versionDir = join(docsDir, "synthetic-v1");
+  mkdirSync(versionDir, { recursive: true });
+  const termsPath = join(versionDir, "terminos.pdf");
+  const noticePath = join(versionDir, "privacidad.pdf");
+  t.after(() => {
+    for (const file of [termsPath, noticePath]) {
+      try { unlinkSync(file); } catch (error) { if (error.code !== "ENOENT") throw error; }
+    }
+    for (const directory of [versionDir, docsDir, publicDir, root]) rmdirSync(directory);
   });
+  const terms = Buffer.from("%PDF-1.4\nsynthetic test terms");
+  const notice = Buffer.from("%PDF-1.4\nsynthetic test notice");
+  const checksum = (content) => createHash("sha256").update(content).digest("hex");
+  const env = {
+    NEXT_PUBLIC_OSMI_CHECKOUT_POLICY_VERSION: "synthetic-v1",
+    OSMI_CHECKOUT_TERMS_SHA256: checksum(terms),
+    OSMI_CHECKOUT_PRIVACY_NOTICE_SHA256: checksum(notice),
+  };
+  assert.throws(() => verifyCheckoutDocuments(root, { ...env, NEXT_PUBLIC_OSMI_CHECKOUT_POLICY_VERSION: "../draft" }), /Invalid checkout document version/);
+  assert.throws(() => verifyCheckoutDocuments(root, { ...env, OSMI_CHECKOUT_TERMS_SHA256: undefined }), /checksum/);
+  assert.throws(() => verifyCheckoutDocuments(root, env), /terms PDF is unavailable/);
+  writeFileSync(termsPath, terms);
+  assert.throws(() => verifyCheckoutDocuments(root, env), /privacy notice PDF is unavailable/);
+  writeFileSync(noticePath, notice);
+  assert.doesNotThrow(() => verifyCheckoutDocuments(root, env));
+  writeFileSync(noticePath, terms);
+  assert.throws(() => verifyCheckoutDocuments(root, env), /does not match/);
 });
