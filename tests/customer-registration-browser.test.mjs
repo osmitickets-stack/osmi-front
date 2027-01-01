@@ -127,7 +127,7 @@ test("registration, private paid tickets, recoverable failures and session expir
   const frontPort = await freePort();
   const debugPort = await freePort();
   const profile = await mkdtemp(join(tmpdir(), "osmi-a5-register-"));
-  const front = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-H", "127.0.0.1", "-p", String(frontPort)], {
+  const front = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--webpack", "-H", "127.0.0.1", "-p", String(frontPort)], {
     cwd: process.cwd(), windowsHide: true, stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, NEXT_PUBLIC_API_URL: `http://127.0.0.1:${api.address().port}`, NEXT_TELEMETRY_DISABLED: "1" },
   });
@@ -137,7 +137,7 @@ test("registration, private paid tickets, recoverable failures and session expir
   let edge, browser, page;
   try {
     let ready = false;
-    for (let i = 0; i < 200 && !ready; i++) {
+    for (let i = 0; i < 400 && !ready; i++) {
       try { ready = (await fetch(`http://127.0.0.1:${frontPort}/register`)).ok; }
       catch { await sleep(100); }
     }
@@ -156,6 +156,34 @@ test("registration, private paid tickets, recoverable failures and session expir
     page = await cdp(await tab.json());
     await page.send("Page.enable");
     await page.send("Page.navigate", { url: `http://127.0.0.1:${frontPort}/register` });
+    const takeTicket = "[...document.querySelectorAll('button')].find(button => button.textContent.includes('Tomar mi boleto'))";
+    await until(page, `Object.keys(${takeTicket} || {}).some(key => key.startsWith('__reactFiber$'))`);
+    assert.equal(await page.eval("document.querySelector('form input[type=email]')"), null);
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: true });
+    await page.eval(`${takeTicket}.focus()`);
+    await until(page, `document.activeElement === ${takeTicket}`);
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter",
+      text: "\r", unmodifiedText: "\r", nativeVirtualKeyCode: 13, windowsVirtualKeyCode: 13 });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    await until(page, "document.activeElement?.id === 'registration-name'");
+    const fits = `(() => {
+      const form = document.querySelector('form');
+      if (!form || document.documentElement.scrollWidth > innerWidth) return false;
+      return [...form.querySelectorAll('label + div')].every(row => {
+        const [icon, input, toggle] = row.children;
+        if (icon?.tagName.toLowerCase() !== 'svg' || input?.tagName !== 'INPUT') return false;
+        return icon.getBoundingClientRect().right < input.getBoundingClientRect().left &&
+          (!toggle || input.getBoundingClientRect().right <= toggle.getBoundingClientRect().left);
+      });
+    })()`;
+    assert.equal(await page.eval(fits), true, "mobile fields overlap or overflow");
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    assert.equal(await page.eval(fits), true, "desktop fields overlap or overflow");
+    await page.eval("document.querySelector('button[aria-label=\"Mostrar contraseña\"]').click()");
+    assert.equal(await page.eval("document.querySelector('#registration-password').type"), "text");
+    await page.eval("document.querySelector('button[aria-label=\"Ocultar contraseña\"]').click()");
+    assert.equal(await page.eval("document.querySelector('#registration-password').type"), "password");
     await until(page, "document.querySelector('form input[type=email]') !== null");
 	await until(page, "Object.keys(document.querySelector('form')||{}).some(k=>k.startsWith('__reactFiber$'))");
     const inputs = ["Synthetic Buyer", "buyer@example.invalid", "synthetic-password", "synthetic-password"];
@@ -175,7 +203,7 @@ test("registration, private paid tickets, recoverable failures and session expir
     await page.eval("document.querySelector('#registration-code')?.focus()");
     await page.send("Input.insertText", { text: "b".repeat(43) });
     await page.eval("document.querySelector('#registration-code').closest('form').querySelector('button[type=submit]')?.click()");
-    await until(page, "document.body?.innerText?.includes('El código no está disponible')");
+    await until(page, "document.body?.innerText?.includes('No pudimos confirmar el código')");
     assert.equal(logins, 0, "wrong code logged in");
     assert.equal(await page.eval("document.body?.innerText?.includes('private synthetic detail')"), false);
     await page.eval(`var field=document.querySelector('#registration-code');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,'${code}');field.dispatchEvent(new Event('input',{bubbles:true}))`);
