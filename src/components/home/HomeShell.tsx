@@ -51,7 +51,7 @@ function Sidebar({ activeSection, closeMenu, profile }: { activeSection: string;
     <div className="flex min-h-full flex-col">
       <Link href="#inicio" onClick={closeMenu} aria-label="OSMI, inicio" className="mb-6 flex min-h-12 items-center gap-3 rounded-xl px-2 text-2xl font-black tracking-[-.06em] text-white focus-visible:outline-2 focus-visible:outline-[#ff2bd6]">
         <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-gradient-to-br from-[#ff36d7] to-[#7c3cff] text-[#100414] shadow-[0_0_30px_rgba(255,43,214,.32)]"><Ticket size={22} strokeWidth={2.6} /></span>
-        OSMI<span className="-ml-2 text-[#ff2bd6]">.</span>
+        OSMI
       </Link>
 
       <nav aria-label="Secciones de la portada" className="space-y-1">
@@ -162,7 +162,7 @@ export function HomeShell({ children }: HomeShellProps) {
       <div className="min-w-0 xl:overflow-hidden xl:rounded-[24px] xl:border xl:border-white/[.055] xl:bg-[#06030f] xl:shadow-[0_24px_90px_rgba(0,0,0,.22)]">
         <header className="sticky top-0 z-50 flex h-16 items-center justify-between border-b border-white/[.07] bg-[#070510]/95 px-4 backdrop-blur-xl xl:hidden">
           <button type="button" onClick={() => setMobileMenuOpen(true)} aria-label="Abrir menú" aria-expanded={mobileMenuOpen} className="grid size-11 place-items-center rounded-xl border border-white/10 bg-white/[.04] text-white focus-visible:outline-2 focus-visible:outline-[#ff2bd6]"><Menu size={21} /></button>
-          <Link href="#inicio" aria-label="OSMI, inicio" className="flex items-center gap-2 text-xl font-black tracking-[-.06em] text-white"><span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-[#ff36d7] to-[#7c3cff] text-[#100414]"><Ticket size={20} /></span>OSMI<span className="-ml-2 text-[#ff2bd6]">.</span></Link>
+          <Link href="#inicio" aria-label="OSMI, inicio" className="flex items-center gap-2 text-xl font-black tracking-[-.06em] text-white"><span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-[#ff36d7] to-[#7c3cff] text-[#100414]"><Ticket size={20} /></span>OSMI</Link>
           <Link href={profile.loggedIn ? "/dashboard" : "/login"} aria-label={profile.loggedIn ? "Abrir perfil" : "Iniciar sesión"} className="grid size-11 place-items-center rounded-xl border border-[#ff2bd6]/25 bg-[#ff2bd6]/10 text-[#ff70e2] focus-visible:outline-2 focus-visible:outline-[#ff2bd6]"><UserRound size={20} /></Link>
         </header>
         {children}

@@ -170,6 +170,8 @@ test("registration, private paid tickets, recoverable failures and session expir
     const fits = `(() => {
       const form = document.querySelector('form');
       if (!form || document.documentElement.scrollWidth > innerWidth) return false;
+      const {left, right} = form.getBoundingClientRect();
+      if (left < 0 || right > innerWidth) return false;
       return [...form.querySelectorAll('label + div')].every(row => {
         const [icon, input, toggle] = row.children;
         if (icon?.tagName.toLowerCase() !== 'svg' || input?.tagName !== 'INPUT') return false;
@@ -177,9 +179,25 @@ test("registration, private paid tickets, recoverable failures and session expir
           (!toggle || input.getBoundingClientRect().right <= toggle.getBoundingClientRect().left);
       });
     })()`;
-    assert.equal(await page.eval(fits), true, "mobile fields overlap or overflow");
-    await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
-    assert.equal(await page.eval(fits), true, "desktop fields overlap or overflow");
+    const sizes = [[320, 568, true], [375, 667, true], [390, 844, true], [768, 1024, true], [844, 390, true], [1024, 600, false], [1280, 820, false], [1440, 900, false]];
+    const checkAccountLayout = async (mode) => {
+      for (const [width, height, mobile] of sizes) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile });
+        await until(page, `innerWidth === ${width} && innerHeight === ${height}`);
+        assert.equal(await page.eval(fits), true, `${mode} fields overlap or overflow at ${width} × ${height}`);
+        assert.equal(await page.eval("document.querySelector('a[aria-label=\"OSMI, inicio\"]')?.textContent.trim()"), "OSMI");
+        if (mode === "login" && width >= 1280 && height >= 820) {
+          assert.equal(await page.eval("document.scrollingElement.scrollHeight <= innerHeight + 1"), true,
+            `login should fit vertically at ${width} × ${height}`);
+        }
+        if (width <= 768 || height <= 390) {
+          await page.eval("window.scrollTo({ top: 0, behavior: 'instant' })");
+          assert.equal(await page.eval("(() => { const {top, bottom} = document.querySelector('#account-title').getBoundingClientRect(); return top >= 0 && top < 160 && bottom < innerHeight; })()"), true,
+            `${mode} should keep the headline above the form at ${width} × ${height}`);
+        }
+      }
+    };
+    await checkAccountLayout("register");
     await page.eval("document.querySelector('button[aria-label=\"Mostrar contraseña\"]').click()");
     assert.equal(await page.eval("document.querySelector('#registration-password').type"), "text");
     await page.eval("document.querySelector('button[aria-label=\"Ocultar contraseña\"]').click()");
@@ -233,6 +251,8 @@ test("registration, private paid tickets, recoverable failures and session expir
     assert.equal(logouts, 1);
     await page.send("Page.navigate", { url: `http://127.0.0.1:${frontPort}/login` });
     await until(page, "Object.keys(document.querySelector('#login-email')||{}).some(k=>k.startsWith('__reactFiber$'))");
+    assert.equal(await page.eval("document.querySelector('#account-title').textContent.trim()"), "Qué gusto verte de nuevo");
+    await checkAccountLayout("login");
     for (const [id, value] of [["login-email", inputs[1]], ["login-password", inputs[2]]]) {
       await page.eval(`document.querySelector('#${id}').focus()`);
       await page.send("Input.insertText", { text: value });

@@ -80,7 +80,7 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-50 border-b border-white/10 bg-[#080611]/95 backdrop-blur-xl">
       <div className="section-inner flex h-[72px] items-center gap-4 px-4 sm:px-6 lg:px-8">
-        <Link href="/" aria-label="OSMI, inicio" className="inline-flex shrink-0 items-center gap-2 text-xl font-black tracking-[-.06em] text-white focus-visible:outline-2 focus-visible:outline-primary"><span className="grid size-9 place-items-center rounded-xl bg-primary text-[#17051c]"><Ticket size={21} strokeWidth={2.5} /></span>OSMI<span className="text-primary">.</span></Link>
+        <Link href="/" aria-label="OSMI, inicio" className="inline-flex shrink-0 items-center gap-2 text-xl font-black tracking-[-.06em] text-white focus-visible:outline-2 focus-visible:outline-primary"><span className="grid size-9 place-items-center rounded-xl bg-primary text-[#17051c]"><Ticket size={21} strokeWidth={2.5} /></span>OSMI</Link>
         <nav aria-label="Navegación principal" className="ml-4 hidden items-center gap-1 xl:flex">
           <Link href="/events" className={linkClass(pathname.startsWith("/events"))}>Explorar</Link>
           <Link href="/events#categorias" className={linkClass(false)}>Categorías</Link>

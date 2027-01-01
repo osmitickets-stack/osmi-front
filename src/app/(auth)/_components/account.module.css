@@ -1,29 +1,35 @@
 .scene {
-  --ink: #120a24;
-  --soft: #d3cbe4;
-  --light-pink: #ff99eb;
-  --focus: #fda7eb;
+  --soft: #d7cfe1;
+  --light-pink: #ff9ee9;
+  --focus: var(--accent);
+  --edge: color-mix(in srgb, var(--primary) 42%, transparent);
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(min-content, 1fr) auto;
   align-content: start;
-  min-height: 100svh;
-  padding: clamp(1rem, 3.6vw, 3rem) max(1.125rem, calc((100% - 72rem) / 2));
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 100svh;
+  overflow-x: clip;
+  padding: clamp(.7rem, 2.6vh, 1.4rem) max(1.125rem, calc((100% - 72rem) / 2));
   color: var(--foreground);
   background:
-    radial-gradient(ellipse at 17% 45%, #38205a 0%, transparent 52%),
-    radial-gradient(ellipse at 70% -15%, #542148 0%, transparent 56%),
-    linear-gradient(142deg, #160c2d 0%, #100820 61%, #170a26 100%);
+    radial-gradient(ellipse at 8% 49%, #ff2bd624, transparent 43%),
+    radial-gradient(ellipse at 35% 74%, #00d1ff1b, transparent 38%),
+    radial-gradient(ellipse at 83% 2%, #7b61ff16, transparent 37%),
+    linear-gradient(140deg, #080411, #030207 58%, #070510);
 }
 
 .scene::before {
   position: absolute;
   z-index: -1;
   inset: 0;
-  background-image: radial-gradient(circle, #d3b6ee29 0.8px, transparent 1px);
-  background-size: 22px 22px;
-  mask-image: linear-gradient(110deg, black, transparent 74%);
+  background-image:
+    linear-gradient(#7b61ff26 1px, transparent 1px),
+    linear-gradient(90deg, #7b61ff26 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse at 19% 53%, black, transparent 67%);
   pointer-events: none;
   content: "";
 }
@@ -43,12 +49,12 @@
 }
 
 .brand { color: #fff; font-size: 1.7rem; font-weight: 850; letter-spacing: -.1em; }
-.brandDot { color: var(--light-pink); }
+
 .brandMark, .ticketStar {
   display: block;
   clip-path: polygon(50% 0, 62% 35%, 100% 37%, 71% 60%, 81% 98%, 50% 75%, 19% 98%, 29% 60%, 0 37%, 38% 35%);
 }
-.brandMark { width: 1.4rem; height: 1.4rem; background: var(--light-pink); }
+.brandMark { width: 1.4rem; height: 1.4rem; background: var(--primary); }
 .back { color: var(--soft); font-size: .9rem; }
 .back svg { flex-shrink: 0; }
 
@@ -57,8 +63,9 @@
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   align-items: center;
   width: 100%;
-  gap: clamp(2.75rem, 6vw, 7rem);
-  padding-block: clamp(2.4rem, 6vw, 5rem);
+  min-inline-size: 0;
+  gap: clamp(2rem, 5.3vw, 6rem);
+  padding-block: clamp(1rem, 3.5vh, 2.7rem);
 }
 
 .ticketArea { min-width: 0; padding-inline: clamp(.25rem, 1.2vw, 1rem); }
@@ -80,7 +87,7 @@
   width: min(100%, 30rem);
   margin-inline: auto;
   transform: rotate(-6deg);
-  filter: drop-shadow(0 1.3rem 2.5rem #09031774);
+  filter: drop-shadow(0 0 1.7rem #ff2bd638) drop-shadow(0 .9rem 1.7rem #000c);
   transition: transform 520ms cubic-bezier(.2,.8,.25,1);
 }
 
@@ -89,7 +96,9 @@
   z-index: -1;
   inset: 0;
   border-radius: 1.15rem;
-  background: #754cba;
+  border: 1px solid #00d1ff65;
+  background: linear-gradient(145deg, #130926, #090719 55%, #001c25);
+  box-shadow: 0 0 1rem #00d1ff2b, inset 0 0 1.3rem #7b61ff20;
   transform: translate(5%, 6%) rotate(11deg);
   content: "";
 }
@@ -99,10 +108,14 @@
   grid-template-columns: minmax(0, 1fr) 28%;
   min-height: clamp(11rem, 25vw, 17rem);
   border-radius: 1.15rem;
+  border: 1px solid #ff2bd691;
   background:
-    repeating-linear-gradient(120deg, #55307008 0 1px, transparent 1px 5px),
-    linear-gradient(125deg, #fff0ff, #f0bde8 53%, #cbb8ff);
-  color: var(--ink);
+    repeating-linear-gradient(122deg, #7b61ff10 0 1px, transparent 1px 7px),
+    radial-gradient(ellipse at 98% 0%, #00d1ff33, transparent 43%),
+    radial-gradient(ellipse at 0% 100%, #ff2bd634, transparent 59%),
+    #0b0614;
+  box-shadow: inset 0 0 2rem #ff2bd61c;
+  color: var(--foreground);
   mask-image:
     radial-gradient(circle at 72% top, transparent 9px, black 10px),
     radial-gradient(circle at 72% bottom, transparent 9px, black 10px);
@@ -117,10 +130,10 @@
   gap: .45rem;
   padding: clamp(1rem, 3.25vw, 2.2rem);
 }
-.ticketBrand { font-size: clamp(1rem, 2vw, 1.45rem); font-weight: 900; letter-spacing: -.09em; }
-.ticketBrand span { color: #9b066b; }
+.ticketBrand { font-size: clamp(1rem, 2vw, 1.45rem); font-weight: 900; letter-spacing: -.09em; color: #fff; text-shadow: 0 0 .8rem #ff2bd67a; }
+
 .ticketTitle { font-size: clamp(1.9rem, 4.3vw, 3.8rem); font-weight: 875; letter-spacing: -.085em; line-height: .99; }
-.ticketCaption { font-size: clamp(.65rem, 1.4vw, .83rem); font-weight: 675; color: #3f2359; }
+.ticketCaption { font-size: clamp(.65rem, 1.4vw, .83rem); font-weight: 675; color: var(--soft); }
 .ticketStub {
   display: flex;
   flex-direction: column;
@@ -129,13 +142,13 @@
   gap: .5rem;
   min-width: 0;
   padding: .95rem .4rem;
-  border-inline-start: 1px dashed #4b2d674f;
+  border-inline-start: 1px dashed #00d1ff74;
 }
-.ticketStar { width: min(69%, 4.3rem); aspect-ratio: 1; background: linear-gradient(155deg, #3c156d, #97026f); transform: rotate(11deg); }
+.ticketStar { width: min(69%, 4.3rem); aspect-ratio: 1; background: linear-gradient(155deg, var(--accent), #ecfbff 43%, var(--primary) 92%); transform: rotate(11deg); }
 .ticketPattern {
   width: 59%;
   height: clamp(.85rem, 2.7vw, 1.7rem);
-  background: repeating-linear-gradient(90deg, #53215c 0 1px, transparent 1px 3px, #53215c 3px 5px, transparent 5px 8px);
+  background: repeating-linear-gradient(90deg, #7ceaff 0 1px, transparent 1px 3px, #7ceaff 3px 5px, transparent 5px 8px);
   opacity: .62;
 }
 
@@ -145,35 +158,38 @@
   gap: .7rem;
   padding: .65rem 1.1rem;
   min-height: 2.85rem;
-  border: 1px solid #fbc5f05d;
+  border: 1px solid var(--edge);
   border-radius: 999px;
-  background: #231238;
+  background: #130819; box-shadow: 0 0 1.1rem #ff2bd629;
   color: #ffe4fb;
   font-weight: 700;
   transition: background 180ms ease;
 }
 .takeTicket:hover .ticketStack, .takeTicket:focus-visible .ticketStack { transform: translateY(-.4rem) rotate(-2deg); }
-.takeTicket:hover .takeLabel { background: #48204e; }
+.takeTicket:hover .takeLabel { background: #2a0a25; }
 .scene[data-claimed="true"] .ticketStack { transform: rotate(-3deg); animation: stamp-in 520ms cubic-bezier(.2,.8,.25,1) both; }
 @keyframes stamp-in { from { transform: translateY(.55rem) rotate(-8deg) scale(.96); } to { transform: rotate(-3deg) scale(1); } }
 
 .panel {
-  padding: clamp(1.35rem, 3.8vw, 2.7rem);
-  border: 1px solid #efcef228;
-  border-radius: clamp(1.15rem, 3vw, 2rem);
-  background: linear-gradient(150deg, #2d1a44, #1b112c 71%);
-  box-shadow: 0 1.4rem 3.6rem #09031764;
+  min-inline-size: 0;
+  padding: clamp(1.15rem, 3.4vw, 2.35rem);
+  border: 1px solid #f7d4ff23;
+  border-radius: clamp(1.1rem, 3vw, 1.8rem);
+  background:
+    radial-gradient(ellipse at 88% 0%, #7b61ff18, transparent 49%),
+    linear-gradient(150deg, #100a1b, #08060e 80%);
+  box-shadow: 0 1.4rem 3.6rem #0008, 0 0 2.5rem #7b61ff18;
 }
 .heading {
   color: #fff;
-  font-size: clamp(2.1rem, 4.5vw, 4rem);
+  font-size: clamp(1.85rem, 4.1vw, 3.5rem);
   font-weight: 825;
   letter-spacing: -.072em;
   line-height: 1.02;
   text-wrap: balance;
 }
-.lead { margin-top: .75rem; color: var(--soft); line-height: 1.6; font-size: .98rem; }
-.form { display: grid; gap: .95rem; margin-top: 1.55rem; }
+.lead { margin-top: .75rem; color: var(--soft); line-height: 1.6; font-size: .95rem; }
+.form { display: grid; gap: .9rem; margin-top: 1.25rem; }
 .scene[data-claimed="true"] .form { animation: reveal 380ms ease-out both; }
 @keyframes reveal { from { opacity: 0; transform: translateY(.5rem); } to { opacity: 1; transform: translateY(0); } }
 .field { min-width: 0; display: grid; gap: .45rem; }
@@ -187,10 +203,10 @@
   gap: .75rem;
   border: 1px solid #d0b7ea53;
   border-radius: .8rem;
-  background: #140c22;
+  background: #0d0916;
   transition: border-color 160ms ease, box-shadow 160ms ease;
 }
-.inputShell:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px #ff2bd629; }
+.inputShell:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px #00d1ff25; }
 .inputShell[data-invalid="true"] { border-color: #ff9cab; }
 .fieldIcon { flex: none; color: #dfb6ed; }
 .inputShell input {
@@ -256,8 +272,8 @@
   padding: .7rem .95rem;
   border: 1px solid #ffd0fa72;
   border-radius: .8rem;
-  background: linear-gradient(115deg, #ffc2f6, #f38ce8 64%, #caaeff);
-  color: #241139;
+  background: linear-gradient(112deg, var(--primary), #fa54dc);
+  color: #100414;
   font-size: 1rem;
   font-weight: 800;
   cursor: pointer;
@@ -273,19 +289,32 @@
 .footer nav { display: flex; flex-wrap: wrap; gap: .5rem 1.1rem; }
 .scene :is(a, button, input[type="checkbox"]):focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 
-@media (max-width: 49rem) {
-  .main { grid-template-columns: 1fr; gap: 2.1rem; width: min(100%, 32rem); justify-self: center; padding-block: 1.9rem; }
-  .ticketArea { padding-inline: clamp(.5rem, 5vw, 2.5rem); }
-  .ticketStack { width: min(100%, 22rem); }
-  .ticketFace { min-height: 10.8rem; }
-  .ticketTitle { font-size: clamp(1.85rem, 7vw, 2.65rem); }
-  .takeTicket { gap: 1.6rem; }
+@media (max-width: 52rem), (max-height: 36rem) and (max-width: 66rem) {
+  .main {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 1.2rem;
+    width: min(100%, 30rem);
+    justify-self: center;
+    padding-block: 1.15rem 1.5rem;
+  }
+  .panel { order: -1; }
+  .scene[data-ticket-action="false"] .ticketArea { display: none; }
+  .ticketArea { padding-inline: clamp(.85rem, 5vw, 2.5rem); }
+  .ticketStack { width: min(100%, 19rem); transform: rotate(-4deg); }
+  .ticketStack::before { transform: translate(3%, 5%) rotate(8deg); }
+  .ticketFace { min-height: 9.8rem; }
+  .ticketTitle { font-size: clamp(1.7rem, 7vw, 2.5rem); }
+  .takeTicket { gap: 1.25rem; }
 }
 
 @media (max-width: 24rem) {
-  .scene { padding-inline: .85rem; }
-  .panel { padding-inline: 1rem; }
-  .footer { align-items: flex-start; flex-direction: column; gap: .5rem; padding-block: .7rem; }
+  .scene { padding-inline: clamp(.6rem, 4vw, .85rem); }
+  .panel { padding-inline: .95rem; }
+  .header { gap: .65rem; }
+  .back { font-size: .8rem; }
+  .footer { gap: .6rem; flex-wrap: wrap; padding-block: .55rem; }
+  .footer nav { gap: .35rem .75rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {

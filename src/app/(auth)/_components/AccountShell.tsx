@@ -8,9 +8,9 @@ function TicketFace({ registration, claimed }: { registration: boolean; claimed:
     <span className={styles.ticketStack} data-claimed={claimed} aria-hidden="true">
       <span className={styles.ticketFace}>
         <span className={styles.ticketPrint}>
-          <span className={styles.ticketBrand}>OSMI<span>.</span></span>
-          <span className={styles.ticketTitle}>{registration ? <>Nos vemos<br />dentro.</> : <>Qué gusto<br />verte.</>}</span>
-          <span className={styles.ticketCaption}>{registration ? "Tu pase a OSMI Tickets" : "Tus eventos y boletos"}</span>
+          <span className={styles.ticketBrand}>OSMI</span>
+          <span className={styles.ticketTitle}>{registration ? <>Nos vemos<br />dentro.</> : <>Tus<br />boletos</>}</span>
+          <span className={styles.ticketCaption}>{registration ? "Tu pase a OSMI" : "Tus eventos y boletos"}</span>
         </span>
         <span className={styles.ticketStub}>
           <span className={styles.ticketStar} />
@@ -30,11 +30,11 @@ export function AccountShell({
   children: ReactNode;
 }) {
   return (
-    <div className={styles.scene} data-claimed={claimed}>
+    <div className={styles.scene} data-claimed={claimed} data-ticket-action={Boolean(onTake)}>
       <header className={styles.header}>
-        <Link href="/" aria-label="OSMI Tickets, inicio" className={styles.brand}>
+        <Link href="/" aria-label="OSMI, inicio" className={styles.brand}>
           <span className={styles.brandMark} aria-hidden="true" />
-          <span>OSMI<span className={styles.brandDot}>.</span></span>
+          <span>OSMI</span>
         </Link>
         <Link href="/" className={styles.back}><ArrowLeft size={16} aria-hidden="true" /> Volver al inicio</Link>
       </header>
@@ -54,7 +54,7 @@ export function AccountShell({
         </section>
       </main>
       <footer className={styles.footer}>
-        <span>OSMI Tickets</span>
+        <span>OSMI</span>
         <nav aria-label="Ayuda y documentos">
           <Link href="/ayuda">Ayuda</Link>
           <a href="/docs/privacidad.pdf">Privacidad</a>

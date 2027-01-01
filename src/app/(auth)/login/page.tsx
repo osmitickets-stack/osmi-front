@@ -60,7 +60,7 @@ export default function LoginPage() {
 
   return (
     <AccountShell>
-      <h1 id="account-title" className={styles.heading}>Entra a tu cuenta</h1>
+      <h1 id="account-title" className={styles.heading}>Qué gusto verte de nuevo</h1>
       <p className={styles.lead}>Tus boletos y tus próximos eventos te esperan.</p>
       <form onSubmit={handleSubmit} className={styles.form} aria-busy={loading}>
         <Suspense><SessionNotice /></Suspense>

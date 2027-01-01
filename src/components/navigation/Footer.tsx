@@ -14,7 +14,7 @@ export function Footer() {
       <div className="section-inner px-4 py-14 sm:px-6 sm:py-18 lg:px-8">
         <div className="grid gap-12 lg:grid-cols-[1.25fr_2fr] lg:gap-16">
           <div>
-            <Link href="/" className="inline-flex items-center gap-2 text-2xl font-black tracking-[-.06em] text-white focus-visible:outline-2 focus-visible:outline-primary"><span className="grid size-9 place-items-center rounded-xl bg-primary text-[#17051c]"><Ticket size={21} strokeWidth={2.5} /></span>OSMI<span className="text-primary">.</span></Link>
+            <Link href="/" className="inline-flex items-center gap-2 text-2xl font-black tracking-[-.06em] text-white focus-visible:outline-2 focus-visible:outline-primary"><span className="grid size-9 place-items-center rounded-xl bg-primary text-[#17051c]"><Ticket size={21} strokeWidth={2.5} /></span>OSMI</Link>
             <p className="mt-5 max-w-sm text-sm leading-7 text-muted">Experiencias para recordar. Encuentra eventos, compra tus boletos y consúltalos desde tu cuenta.</p>
             <Link href="/ayuda" className="mt-6 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-white underline decoration-primary/60 underline-offset-8 transition hover:text-primary"><Mail size={17} /> ¿Necesitas ayuda? <ArrowUpRight size={15} /></Link>
           </div>
