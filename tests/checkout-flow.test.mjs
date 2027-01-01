@@ -69,6 +69,16 @@ test("refresh and back reuse the same order and intent", async () => {
   assert.equal(f.calls.length, 2);
 });
 
+test("private checkout revalidates a cached intent without creating another order", async () => {
+  const f = fixture();
+  const pilotInput = { ...input, requireFreshIntent: true };
+  const first = await prepareCheckout(f.api, f.store, pilotInput, f.coordinator);
+  const second = await prepareCheckout(f.api, f.store, pilotInput, f.coordinator);
+  assert.deepEqual(first, second);
+  assert.deepEqual(f.calls.map(call => call.path), ["/v1/orders", "/v1/payments/intent", "/v1/payments/intent"]);
+  assert.deepEqual(f.calls[1].body, f.calls[2].body);
+});
+
 test("two checkout clicks in one tab serialize to one order and one intent", async () => {
   const f = fixture();
   const [first, second] = await Promise.all([

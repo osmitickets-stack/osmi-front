@@ -4,12 +4,34 @@ export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL?.trim() || "http://localhost:8083"
 ).replace(/\/+$/, "");
 
+type CheckoutAdmissionPath = "/v1/orders" | "/v1/payments/intent";
+type CheckoutPilot = { origin: string; endsAt: number };
+
+export function checkoutPilotConfig(origin: string | undefined, end: string | undefined): CheckoutPilot | null {
+  if (!origin || !end || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(end)) return null;
+  const endsAt = Date.parse(end);
+  if (!Number.isFinite(endsAt) || new Date(endsAt).toISOString() !== (end.includes(".") ? end : end.replace(/Z$/, ".000Z"))) return null;
+  try {
+    const url = new URL(origin);
+    if (origin !== url.origin && origin !== url.origin + "/") return null;
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && url.hostname === "127.0.0.1")) return null;
+    return { origin: url.origin, endsAt };
+  } catch {
+    return null;
+  }
+}
+
+export function isCheckoutAdmissionCode(value: string): boolean {
+  return /^[A-Za-z0-9_-]{43}$/.test(value);
+}
+
 interface RequestOptions {
   method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   token?: string;
   signal?: AbortSignal;
   cache?: RequestCache;
+  admission?: { origin: string; code: string };
 }
 
 export class ApiError extends Error {
@@ -73,13 +95,14 @@ function publicErrorMessage(status: number): string {
 }
 
 async function request<T = unknown>(endpoint: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, token, signal, cache } = options;
-  const url = `${API_BASE_URL}${endpoint}`;
+  const { method = "GET", body, token, signal, cache, admission } = options;
+  const url = `${admission?.origin ?? API_BASE_URL}${endpoint}`;
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
 
+  if (admission) headers["X-OSMI-Checkout-Admission"] = admission.code;
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
   }
@@ -92,6 +115,7 @@ async function request<T = unknown>(endpoint: string, options: RequestOptions = 
       body: body ? JSON.stringify(body) : undefined,
       signal,
       cache,
+      ...(admission && { redirect: "error", credentials: "omit", referrerPolicy: "no-referrer" }),
     });
   } catch (error) {
     if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
@@ -130,5 +154,18 @@ export const api = {
   delete: <T = unknown>(endpoint: string, token?: string) =>
     request<T>(endpoint, { method: "DELETE", token }),
 };
+
+export async function postCheckoutAdmission<T>(
+  pilot: CheckoutPilot, endpoint: CheckoutAdmissionPath, body: unknown, token: string | undefined, code: string,
+): Promise<T> {
+  if (endpoint !== "/v1/orders" && endpoint !== "/v1/payments/intent") {
+    throw new TypeError("La ruta no admite el código privado.");
+  }
+  const local = typeof window !== "undefined" && window.location.hostname === "127.0.0.1";
+  if ((!pilot.origin.startsWith("https://") && !local) || !isCheckoutAdmissionCode(code) || Date.now() >= pilot.endsAt) {
+    throw new ApiError(503, "La ventana de compra no está disponible.");
+  }
+  return request<T>(endpoint, { method: "POST", body, token, cache: "no-store", admission: { origin: pilot.origin, code } });
+}
 
 export default api;

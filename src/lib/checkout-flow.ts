@@ -63,7 +63,14 @@ export function cartIdentity(tickets: CheckoutTicket[]): string {
 export async function prepareCheckout(
   api: CheckoutApi,
   store: CheckoutStore,
-  input: { email: string; name: string; tickets: CheckoutTicket[]; token?: string; acceptedPolicyVersion?: string },
+  input: {
+    email: string;
+    name: string;
+    tickets: CheckoutTicket[];
+    token?: string;
+    acceptedPolicyVersion?: string;
+    requireFreshIntent?: boolean;
+  },
   coordinator: CheckoutCoordinator,
 ): Promise<{ orderId: string; clientSecret: string }> {
   return coordinator.run(async (shared) => {
@@ -110,7 +117,8 @@ export async function prepareCheckout(
         throw new PendingOrderConflict();
       }
       if (!checkoutProof) throw new PendingOrderConflict();
-      if (clientSecret) return { orderId, clientSecret };
+      // A private checkout must revalidate admission even for an existing intent.
+      if (clientSecret && !input.requireFreshIntent) return { orderId, clientSecret };
     } else {
       const order = await api.post<{ public_id?: string; publicId?: string; id?: string; checkout_proof?: string; checkoutProof?: string }>(
         "/v1/orders",

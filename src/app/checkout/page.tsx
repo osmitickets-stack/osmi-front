@@ -2,7 +2,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import {
   Elements,
@@ -14,7 +14,7 @@ import { loadStripe } from "@stripe/stripe-js";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 import { useCartStore } from "@/store/cart";
-import { api } from "@/lib/api";
+import { ApiError, api, checkoutPilotConfig, isCheckoutAdmissionCode, postCheckoutAdmission } from "@/lib/api";
 import { checkoutPolicyPaths } from "@/lib/checkout-policy";
 import { checkoutPolicyKey, PendingOrderConflict, browserCheckoutCoordinator, prepareCheckout, reviewAbandonedCheckout } from "@/lib/checkout-flow";
 import {
@@ -41,6 +41,12 @@ import {
 
 const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_KEY!);
 const checkoutPolicy = checkoutPolicyPaths(process.env.NEXT_PUBLIC_OSMI_CHECKOUT_POLICY_VERSION);
+const pilotEnabled = process.env.NEXT_PUBLIC_OSMI_CHECKOUT_PILOT_ENABLED === "true";
+const pilot = pilotEnabled ? checkoutPilotConfig(
+  process.env.NEXT_PUBLIC_OSMI_CHECKOUT_PILOT_ORIGIN,
+  process.env.NEXT_PUBLIC_OSMI_CHECKOUT_PILOT_ENDS_AT,
+) : null;
+const pilotUnavailable = "La ventana de compra privada no está disponible.";
 
 // ============================================================
 // PASO 1: INFO
@@ -53,6 +59,8 @@ function CheckoutInfoStep({
   documentsReady,
   termsAccepted,
   onTermsAccepted,
+  pilotInput,
+  pilotBlocked,
 }: {
   onContinue: (email: string, name: string) => void;
   isCreatingPayment: boolean;
@@ -61,6 +69,8 @@ function CheckoutInfoStep({
   documentsReady: boolean;
   termsAccepted: boolean;
   onTermsAccepted: (accepted: boolean) => void;
+  pilotInput: RefObject<HTMLInputElement | null>;
+  pilotBlocked: boolean;
 }) {
   const { tickets } = useCartStore();
   const storedEmail = useSyncExternalStore(subscribeCheckoutStorage, () => sessionStorage.getItem("osmi_checkout_email") || "", () => "");
@@ -270,6 +280,19 @@ function CheckoutInfoStep({
             )}
           </div>
 
+          {pilotEnabled && (pilotBlocked ? (
+            <p className="text-muted text-sm" role="status">{pilotUnavailable}</p>
+          ) : (
+            <div>
+              <label htmlFor="checkout-admission" className="block text-sm font-semibold mb-2">
+                Código privado de compra
+              </label>
+              <input id="checkout-admission" ref={pilotInput} type="password" autoComplete="off"
+                spellCheck={false} maxLength={43} disabled={isCreatingPayment}
+                className="w-full h-12 rounded-2xl border border-white/10 bg-white/[0.03] px-4 text-sm" />
+            </div>
+          ))}
+
           {onReviewAttempt && (
             <button type="button" onClick={onReviewAttempt} disabled={isCreatingPayment}
               className="w-full rounded-2xl border border-white/20 px-6 py-3 text-sm font-semibold text-foreground hover:border-primary/50 disabled:opacity-50">
@@ -278,7 +301,7 @@ function CheckoutInfoStep({
           )}
 
           <button
-            disabled={isCreatingPayment || !documentsReady || !termsAccepted}
+            disabled={isCreatingPayment || !documentsReady || !termsAccepted || pilotBlocked}
             onClick={handleContinue}
             className="group w-full rounded-2xl bg-gradient-to-r from-primary to-secondary px-6 py-4 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-300 hover:shadow-2xl hover:shadow-primary/30"
           >
@@ -600,7 +623,40 @@ export default function CheckoutPage() {
   const [customerEmail, setCustomerEmail] = useState<string>("");
   const [customerName, setCustomerName] = useState<string>("");
   const creatingPayment = useRef(false);
+  const pilotInput = useRef<HTMLInputElement>(null);
+  const pilotCode = useRef("");
+  const [pilotClosed, setPilotClosed] = useState(false);
+  const pilotBlocked = pilotEnabled && (!pilot || pilotClosed);
   const router = useRouter();
+
+  useEffect(() => {
+    if (!pilot) return;
+    const { endsAt } = pilot;
+    let timer: number;
+    function clearCode() {
+      pilotCode.current = "";
+      if (pilotInput.current) pilotInput.current.value = "";
+    }
+    function checkExpiry() {
+      window.clearTimeout(timer);
+      const remaining = endsAt - Date.now();
+      if (remaining <= 0) {
+        clearCode();
+        setPilotClosed(true);
+        return;
+      }
+      timer = window.setTimeout(checkExpiry, Math.min(remaining, 2_147_483_647));
+    }
+    timer = window.setTimeout(checkExpiry, 0);
+    window.addEventListener("pagehide", clearCode);
+    document.addEventListener("visibilitychange", checkExpiry);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pagehide", clearCode);
+      document.removeEventListener("visibilitychange", checkExpiry);
+      clearCode();
+    };
+  }, []);
 
   useEffect(() => {
     if (!checkoutPolicy) return;
@@ -642,7 +698,7 @@ export default function CheckoutPage() {
       }
       const savedSecret = sessionStorage.getItem("osmi_client_secret");
       const savedOrderId = sessionStorage.getItem("osmi_order_id");
-      if (savedSecret && savedOrderId && checkoutPolicy &&
+      if (!pilotEnabled && savedSecret && savedOrderId && checkoutPolicy &&
           sessionStorage.getItem(checkoutPolicyKey) === checkoutPolicy.version) {
         setClientSecret(savedSecret);
         setOrderId(savedOrderId);
@@ -669,6 +725,20 @@ export default function CheckoutPage() {
 
   const handleContinue = async (email: string, name: string) => {
     if (creatingPayment.current || !checkoutPolicy || !documentsReady || !termsAccepted) return;
+    if (pilotEnabled) {
+      pilotCode.current = pilotInput.current?.value ?? "";
+      if (pilotInput.current) pilotInput.current.value = "";
+      if (!pilot || Date.now() >= pilot.endsAt) {
+        pilotCode.current = "";
+        setPilotClosed(true);
+        return;
+      }
+      if (!isCheckoutAdmissionCode(pilotCode.current)) {
+        pilotCode.current = "";
+        setError("Ingresa un código privado de compra válido.");
+        return;
+      }
+    }
     creatingPayment.current = true;
     setIsCreatingPayment(true);
     setError(null);
@@ -679,12 +749,21 @@ export default function CheckoutPage() {
 
     try {
       const token = document.cookie.split("; ").find((part) => part.startsWith("token="))?.slice(6);
+      const checkoutApi = pilot ? {
+        post: <T,>(path: string, body: unknown, checkoutToken?: string) => {
+          if (path !== "/v1/orders" && path !== "/v1/payments/intent") {
+            throw new TypeError("La ruta no admite el código privado.");
+          }
+          return postCheckoutAdmission<T>(pilot, path, body, checkoutToken, pilotCode.current);
+        },
+      } : api;
       const { orderId: preparedOrderId, clientSecret: preparedSecret } = await prepareCheckout(
-        api, sessionStorage, {
+        checkoutApi, sessionStorage, {
           email, name,
           tickets: tickets.map((ticket) => ({ ticketTypeId: ticket.ticketTypeId, quantity: ticket.quantity })),
           token,
           acceptedPolicyVersion: checkoutPolicy.version,
+          requireFreshIntent: pilotEnabled,
         },
           browserCheckoutCoordinator(),
       );
@@ -693,8 +772,15 @@ export default function CheckoutPage() {
       setStep("payment");
     } catch (err) {
       setCanReviewAttempt(err instanceof PendingOrderConflict);
-      setError(err instanceof PendingOrderConflict ? err.message : "No pudimos preparar el pago. Si ya se registró un cargo, no vuelvas a pagar; contacta a soporte.");
+      if (pilotEnabled && err instanceof ApiError && err.status === 403) {
+        setError("El código privado no autorizó esta compra.");
+      } else if (pilotEnabled && err instanceof ApiError && err.status === 503) {
+        setError(pilotUnavailable);
+      } else {
+        setError(err instanceof PendingOrderConflict ? err.message : "No pudimos preparar el pago. Si ya se registró un cargo, no vuelvas a pagar; contacta a soporte.");
+      }
     } finally {
+      pilotCode.current = "";
       creatingPayment.current = false;
       setIsCreatingPayment(false);
     }
@@ -757,6 +843,8 @@ export default function CheckoutPage() {
           documentsReady={documentsReady}
           termsAccepted={termsAccepted}
           onTermsAccepted={setTermsAccepted}
+          pilotInput={pilotInput}
+          pilotBlocked={pilotBlocked}
         />
       )}
       {step === "payment" && documentsReady && clientSecret && orderId && (
