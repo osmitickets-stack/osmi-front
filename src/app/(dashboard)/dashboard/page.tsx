@@ -1,16 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { ArrowDown, ArrowLeft, ArrowRight, Calendar, LogOut, MapPin, Sparkles, Ticket } from "lucide-react";
 import { Navbar } from "@/components/navigation/Navbar";
-import { Ticket, Calendar, MapPin } from "lucide-react";
-import { logoutAndRedirect } from "@/lib/browser-session";
+import { logoutAndRedirect, sessionToken } from "@/lib/browser-session";
+import { accountIdFromToken } from "@/lib/current-account";
 import { TicketRefundPanel } from "@/components/refunds/TicketRefundPanel";
 import { PrivateTicketDetail, TicketEventTime, ticketStatus, ticketStatuses, usePrivateTicketRead, type BuyerTicket } from "@/components/PrivateTicket";
+import { DashboardProfile } from "./dashboard-profile";
+import styles from "./dashboard.module.css";
+
+function ticketError(status: number) {
+  if (status === 503) return { title: "Mis boletos está en mantenimiento", text: "Vuelve en unos minutos para consultar tus accesos." };
+  if (status === 403) return { title: "No tienes acceso a este listado", text: "Comprueba que entraste con tu cuenta de comprador." };
+  if (status === 0) return { title: "No pudimos conectar", text: "Revisa tu conexión a internet y vuelve a intentar." };
+  return { title: "No pudimos mostrar tus boletos", text: "Vuelve a intentar o contacta a soporte si el problema continúa." };
+}
 
 export default function DashboardPage() {
-  const router = useRouter();
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -21,6 +29,8 @@ export default function DashboardPage() {
   const response = usePrivateTicketRead<{ tickets: BuyerTicket[]; totalPages?: number }>("/v1/tickets?" + query, refresh);
   const tickets = leaving ? [] : response?.result?.tickets ?? [];
   const totalPages = response?.result?.totalPages ?? 0;
+  const accountId = !leaving && response?.result ? accountIdFromToken(response.token) : null;
+  const error = response?.error === undefined ? null : ticketError(response.error);
 
   useEffect(() => {
     const onVisibilityChange = () => {
@@ -41,99 +51,117 @@ export default function DashboardPage() {
     };
   }, []);
 
-  const handleLogout = () => {
+  function changePage(value: number) {
+    setOpenTicket(null);
+    setPage(value);
+  }
+
+  function handleLogout() {
     setOpenTicket(null);
     setLeaving(true);
     void logoutAndRedirect();
-  };
+  }
 
   return (
-    <div className="min-h-screen">
+    <div className={styles.scene}>
       <Navbar />
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between mb-8">
-          <div>
-            <h1 className="text-3xl sm:text-4xl font-bold">Mis Boletos</h1>
-            <p className="text-muted mt-1">Gestiona tus experiencias</p>
+      <main className={styles.main}>
+        <header className={styles.hero}>
+          <div className={styles.heroCopy}>
+            <h1>Mis boletos</h1>
+            <p>Consulta tus accesos y abre tu código QR cuando llegue el momento de entrar.</p>
+            <a className={styles.action} href="#lista-boletos">Ver mis boletos <ArrowDown aria-hidden size={17} /></a>
           </div>
-          <div className="flex flex-wrap gap-2 sm:gap-3">
-           <button
-              onClick={handleLogout}
-              className="rounded-full bg-white/10 px-6 py-2.5 text-sm font-semibold text-foreground hover:bg-white/20 transition-all"
-            >
-              Cerrar sesión
-            </button>
-          </div>
-        </div>
+          <div className={styles.emblem} aria-hidden="true"><Ticket /><Sparkles /></div>
+        </header>
 
-        <label className="mb-5 flex w-fit flex-wrap items-center gap-3 text-sm text-muted">
-          Estado
-          <select aria-label="Estado del boleto" value={status} onChange={event => { setOpenTicket(null); setPage(1); setStatus(event.target.value); }} className="min-h-11 rounded-xl border border-white/10 bg-[#120a21] px-3 text-foreground">
-            <option value="">Todos</option>
-            {Object.entries(ticketStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
+        <div className={styles.layout}>
+          <section className={styles.wallet} aria-labelledby="lista-boletos">
+            <div className={styles.sectionHeading}>
+              <h2 id="lista-boletos">Tus accesos</h2>
+              <label className={styles.filter}>
+                <span>Estado del boleto</span>
+                <select aria-label="Estado del boleto" value={status} onChange={event => { changePage(1); setStatus(event.target.value); }}>
+                  <option value="">Todos</option>
+                  {Object.entries(ticketStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+            </div>
 
-        {leaving ? null : !response ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[1, 2, 3].map((i) => (<div key={i} className="glass-card h-48 animate-pulse" />))}
-          </div>
-        ) : response.error !== undefined ? (
-          <div className="glass-card p-8 text-center" role="alert">
-            <h2 className="text-xl font-bold mb-2">No pudimos mostrar tus boletos</h2>
-            <p className="text-muted mb-5">Intenta de nuevo para recuperar la lista.</p>
-            <button onClick={() => setRefresh(value => value + 1)} className="rounded-full bg-primary px-6 py-3 text-sm font-bold text-white hover:bg-primary/90">
-              Intentar de nuevo
-            </button>
-            <Link href="/ayuda" className="ml-4 inline-flex min-h-11 items-center text-sm font-semibold text-primary hover:underline">Pedir ayuda</Link>
-          </div>
-        ) : tickets.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {tickets.map((ticket) => (
-              <article key={ticket.ticketId} className="glass-card min-w-0 break-words p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className={`text-xs font-semibold px-3 py-1 rounded-full ${
-                    ticket.status === "sold" && !ticket.accessOnHold ? "bg-success/20 text-success" :
-                    ticket.status === "checked_in" || ticket.status === "used" ? "bg-muted-dark/20 text-muted-dark" : "bg-primary/20 text-primary"
-                  }`}>
-                    {ticketStatus(ticket)}
-                  </span>
-                  <Ticket size={16} className="text-secondary" />
+            {leaving ? null : !response ? (
+              <div className={styles.message} role="status"><Ticket aria-hidden /><p>Cargando tus boletos…</p></div>
+            ) : error ? (
+              <div className={styles.message} role="alert">
+                <Ticket aria-hidden />
+                <h3>{error.title}</h3>
+                <p>{error.text}</p>
+                <div className={styles.actions}>
+                  <button type="button" className={styles.action} onClick={() => setRefresh(value => value + 1)}>Intentar de nuevo</button>
+                  <Link href="/ayuda" className={styles.secondary}>Pedir ayuda</Link>
                 </div>
-                <h3 className="text-lg font-bold">{ticket.eventName || "Evento"}</h3>
-                <div className="space-y-2 text-sm text-muted">
-                  {ticket.ticketTypeName && <p>{ticket.ticketTypeName}</p>}
-                  <div className="flex items-center gap-2"><Calendar size={14} className="shrink-0 text-secondary" /><TicketEventTime ticket={ticket} /></div>
-                  <div className="flex items-center gap-2"><MapPin size={14} className="shrink-0 text-secondary" /><span>{ticket.location || "Ubicación por confirmar"}</span></div>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
-                  <span className="text-xs text-muted-dark">Código: {ticket.code}</span>
-                  {ticket.currency && typeof ticket.price === "number" && <span className="text-sm font-bold text-primary">{ticket.price.toLocaleString("es-MX")} {ticket.currency}</span>}
-                </div>
-                <button type="button" aria-expanded={openTicket === ticket.ticketId} className="min-h-11 w-full rounded-xl bg-primary/15 px-4 py-2 text-sm font-semibold text-[#ffacee] hover:bg-primary/25 focus-visible:outline-2 focus-visible:outline-primary" onClick={() => setOpenTicket(openTicket === ticket.ticketId ? null : ticket.ticketId)}>
-                  {openTicket === ticket.ticketId ? "Cerrar boleto" : "Abrir boleto"}
+              </div>
+            ) : tickets.length ? (
+              <div className={styles.tickets}>
+                {tickets.map(ticket => (
+                  <article key={ticket.ticketId} className={styles.ticket}>
+                    <div className={styles.ticketTop}>
+                      <Ticket aria-hidden size={20} />
+                      <span className={styles.ticketStatus} data-ready={ticket.status === "sold" && !ticket.accessOnHold}>{ticketStatus(ticket)}</span>
+                    </div>
+                    <h3>{ticket.eventName || "Evento"}</h3>
+                    {ticket.ticketTypeName && <p>{ticket.ticketTypeName}</p>}
+                    <ul className={styles.ticketMeta}>
+                      <li><Calendar aria-hidden size={16} /><TicketEventTime ticket={ticket} /></li>
+                      <li><MapPin aria-hidden size={16} />{ticket.location || "Ubicación por confirmar"}</li>
+                    </ul>
+                    <div className={styles.ticketCode}>
+                      <span>Código <strong>{ticket.code}</strong></span>
+                      {ticket.currency && typeof ticket.price === "number" && <span>{ticket.price.toLocaleString("es-MX")} {ticket.currency}</span>}
+                    </div>
+                    <button type="button" className={styles.secondary} aria-expanded={openTicket === ticket.ticketId}
+                      onClick={() => setOpenTicket(openTicket === ticket.ticketId ? null : ticket.ticketId)}>
+                      {openTicket === ticket.ticketId ? "Cerrar boleto" : "Abrir boleto"}
+                    </button>
+                    {openTicket === ticket.ticketId && <PrivateTicketDetail key={ticket.ticketId} ticketId={ticket.ticketId} />}
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className={styles.message}>
+                <Ticket aria-hidden />
+                <h3>{status || page > 1 ? "No hay boletos en esta vista" : "No tienes boletos aún"}</h3>
+                <p>{status || page > 1 ? "Elige otro estado o vuelve a la primera página." : "Tus próximos accesos aparecerán aquí."}</p>
+                {!status && page === 1 && <Link href="/events" className={styles.action}>Explorar eventos <ArrowRight aria-hidden size={17} /></Link>}
+              </div>
+            )}
+
+            {!leaving && response && (page > 1 || totalPages > 1) && (
+              <nav className={styles.pagination} aria-label="Páginas de boletos">
+                <button type="button" className={styles.secondary} disabled={page <= 1} onClick={() => changePage(page - 1)}>
+                  <ArrowLeft aria-hidden size={16} /> Anterior
                 </button>
-                {openTicket === ticket.ticketId && <PrivateTicketDetail key={ticket.ticketId} ticketId={ticket.ticketId} />}
-              </article>
-            ))}
-          </div>
-        ) : (
-          <div className="glass-card p-12 text-center">
-            <Ticket size={48} className="mx-auto mb-4 text-muted-dark" />
-            <h2 className="text-xl font-bold mb-2">{status || page > 1 ? "No hay boletos en esta vista" : "No tienes boletos aún"}</h2>
-            {!status && page === 1 && <>
-              <p className="text-muted mb-6">Explora eventos y compra tus primeros boletos</p>
-              <button onClick={() => router.push("/events")} className="rounded-full bg-primary px-6 py-3 text-sm font-bold text-white shadow-lg shadow-primary/30 hover:bg-primary/90 transition-all">Explorar eventos</button>
-            </>}
-          </div>
-        )}
-        {!leaving && response && (page > 1 || totalPages > 1) && <nav aria-label="Páginas de boletos" className="mt-6 flex flex-wrap items-center justify-center gap-3 text-sm">
-          <button type="button" disabled={page <= 1} onClick={() => { setOpenTicket(null); setPage(page - 1); }} className="min-h-11 rounded-xl bg-white/10 px-4 disabled:opacity-40">Anterior</button>
-          <span>Página {page}</span>
-          <button type="button" disabled={page >= totalPages} onClick={() => { setOpenTicket(null); setPage(page + 1); }} className="min-h-11 rounded-xl bg-white/10 px-4 disabled:opacity-40">Siguiente</button>
-        </nav>}
-        {!leaving && process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && response?.result && response.token &&
-          <TicketRefundPanel token={response.token} />}
+                <span>Página {page}</span>
+                <button type="button" className={styles.secondary} disabled={page >= totalPages} onClick={() => changePage(page + 1)}>
+                  Siguiente <ArrowRight aria-hidden size={16} />
+                </button>
+              </nav>
+            )}
+            {!leaving && process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && response?.result && response.token &&
+              <TicketRefundPanel token={response.token} />}
+          </section>
+
+          <aside className={styles.aside} aria-label="Mi cuenta">
+            {accountId && response && <DashboardProfile key={accountId} accountId={accountId} isCurrent={() => sessionToken() === response.token} />}
+            <section className={styles.points}>
+              <Sparkles aria-hidden size={20} />
+              <h2>Puntos OSMI</h2>
+              <p>Próximamente podrás acumular puntos con tus compras.</p>
+            </section>
+            <button type="button" className={styles.secondary} onClick={handleLogout} disabled={leaving}>
+              <LogOut aria-hidden size={17} /> Cerrar sesión
+            </button>
+          </aside>
+        </div>
       </main>
     </div>
   );

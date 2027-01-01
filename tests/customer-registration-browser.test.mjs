@@ -231,6 +231,17 @@ test("registration, private paid tickets, recoverable failures and session expir
     assert.equal(confirms, 2);
     assert.equal(logins, 1);
 
+    await page.eval("[...document.querySelectorAll('button')].find(b=>b.textContent.includes('Personalizar perfil')).click()");
+    await until(page, "!!document.querySelector('input[autocomplete=nickname]')");
+    await page.eval("document.querySelector('input[autocomplete=nickname]').focus()");
+    await page.send("Input.insertText", { text: "Comprador de prueba" });
+    await page.eval("var avatarCanvas=document.createElement('canvas');avatarCanvas.width=avatarCanvas.height=64;avatarCanvas.getContext('2d').fillRect(0,0,64,64);new Promise(resolve=>avatarCanvas.toBlob(blob=>{var transfer=new DataTransfer();transfer.items.add(new File([blob],'perfil.png',{type:'image/png'}));var upload=document.querySelector('input[type=file]');upload.files=transfer.files;upload.dispatchEvent(new Event('change',{bubbles:true}));resolve()},'image/png'))");
+    await until(page, "document.querySelector('img[alt=\"Tu foto de perfil\"]')?.complete");
+    await page.eval("document.querySelector('input[autocomplete=nickname]').form.querySelector('button[type=submit]').click()");
+    await until(page, "document.body.innerText.includes('Cambios guardados en este navegador')");
+    await page.send("Page.reload");
+    await until(page, "document.querySelector('section[aria-label=\"Mi perfil\"]')?.innerText.includes('Comprador de prueba')");
+    assert.equal(await page.eval("!!document.querySelector('img[alt=\"Tu foto de perfil\"]')"), true);
     const scanner = "document.querySelector('a[href=\"/dashboard/scanner\"]')";
     const admin = "document.querySelector('a[href=\"/admin\"]')";
     const organizer = "document.querySelector('a[href=\"/organizador\"]')";
@@ -269,7 +280,7 @@ test("registration, private paid tickets, recoverable failures and session expir
     }));
     readFailure = "offline";
     await page.send("Page.reload");
-    await until(page, "document.body?.innerText.includes('No pudimos mostrar tus boletos')");
+    await until(page, "document.body?.innerText.includes('No pudimos conectar')");
     const retry = "[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='Intentar de nuevo').click()";
     readFailure = "api";
     await page.eval(retry);
