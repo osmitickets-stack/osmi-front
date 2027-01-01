@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { api, ApiError, readPublic } from "../src/lib/api.ts";
+import { api, ApiError, checkoutPilotConfig, postCheckoutAdmission, readPublic } from "../src/lib/api.ts";
 
 const originalFetch = globalThis.fetch;
 const originalConsoleError = console.error;
@@ -8,6 +8,38 @@ const originalConsoleError = console.error;
 afterEach(() => {
   globalThis.fetch = originalFetch;
   console.error = originalConsoleError;
+});
+
+test("checkout admission only travels in the two private POST headers and never follows redirects", async () => {
+  const validUntil = new Date(Date.now() + 60_000).toISOString();
+  assert.equal(checkoutPilotConfig("https://pilot.example.invalid/?code=secret", validUntil), null);
+  assert.equal(checkoutPilotConfig("https://pilot.example.invalid", "2030-02-30T00:00:00Z"), null);
+  assert.equal(checkoutPilotConfig("http://pilot.example.invalid", validUntil), null);
+  const pilot = checkoutPilotConfig("https://pilot.example.invalid", validUntil);
+  const code = "A".repeat(43);
+  const seen = [];
+  globalThis.fetch = async (url, options) => {
+    seen.push({ url, ...options });
+    return Response.json({});
+  };
+  for (const path of ["/v1/orders", "/v1/payments/intent"]) {
+    await postCheckoutAdmission(pilot, path, { currency: "MXN" }, "test-token", code);
+    const call = seen.at(-1);
+    assert.equal(call.url, pilot.origin + path);
+    assert.equal(call.method, "POST");
+    assert.equal(call.headers["X-OSMI-Checkout-Admission"], code);
+    assert.equal(call.headers.Authorization, "Bearer test-token");
+    assert.equal(call.body.includes(code), false);
+    assert.equal(call.redirect, "error");
+    assert.equal(call.cache, "no-store");
+    assert.equal(call.credentials, "omit");
+    assert.equal(call.referrerPolicy, "no-referrer");
+  }
+  await assert.rejects(postCheckoutAdmission(pilot, "/v1/events", {}, undefined, code), TypeError);
+  await assert.rejects(postCheckoutAdmission({ ...pilot, endsAt: 0 }, "/v1/orders", {}, undefined, code), { status: 503 });
+  assert.equal(seen.length, 2);
+  await api.get("/v1/events");
+  assert.equal(seen.at(-1).headers["X-OSMI-Checkout-Admission"], undefined);
 });
 
 test("a registration rejection does not expose the API body or log it", async () => {
