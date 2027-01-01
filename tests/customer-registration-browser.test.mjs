@@ -266,8 +266,13 @@ test("registration, private paid tickets, recoverable failures and session expir
     companion = await cdp(await shadowTab.json());
     await companion.send("Page.navigate", { url: "http://127.0.0.1:" + frontPort + "/dashboard" });
     await until(companion, "location.pathname === '/dashboard' && document.body.innerText.includes('No tienes boletos')");
+    await page.send("Page.bringToFront");
     await page.eval("document.querySelector('button[aria-label=\"Cerrar sesión\"]').click()");
-    await until(page, "location.pathname === '/' && !document.cookie.includes('token=')");
+    try {
+      await until(page, "location.pathname === '/' && !document.cookie.includes('token=')");
+    } catch (error) {
+      throw new Error("Logout did not reach home: " + await page.eval("location.pathname + location.search") + ", logout calls: " + logouts, { cause: error });
+    }
     assert.equal(logouts, 1);
     await until(companion, "location.pathname === '/login' && !document.cookie.includes('token=')");
     profileUnavailable = true;

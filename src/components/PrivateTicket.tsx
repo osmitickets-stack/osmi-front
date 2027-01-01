@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import { clearSession, onSessionChange, sessionToken } from "@/lib/browser-session";
+import { clearSession, onSessionChange, sessionIsClosing, sessionToken } from "@/lib/browser-session";
 
 export interface BuyerTicket {
   ticketId: string;
@@ -60,7 +60,7 @@ export function usePrivateTicketRead<T>(path: string, revision: number) {
       frame = requestAnimationFrame(() => {
         const token = sessionToken();
         if (!token) {
-          window.location.replace("/login");
+          if (!sessionIsClosing()) window.location.replace("/login");
           return;
         }
         const current = () => !request.signal.aborted && sessionToken() === token;

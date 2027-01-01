@@ -45,7 +45,15 @@ export function clearSession(expected: string) {
   }
 }
 
+let logoutInProgress = false;
+
+export function sessionIsClosing() {
+  return logoutInProgress;
+}
+
 export async function logoutAndRedirect() {
+  if (logoutInProgress) return;
+  logoutInProgress = true;
   const token = sessionToken();
   clearSession(token);
   let revoked = true;
@@ -60,5 +68,6 @@ export async function logoutAndRedirect() {
   }
   // A login completed in another tab while revocation was pending belongs
   // to its own session. Leave it intact.
+  logoutInProgress = false;
   if (!sessionToken()) window.location.replace(revoked ? "/" : "/login?logout=local");
 }
