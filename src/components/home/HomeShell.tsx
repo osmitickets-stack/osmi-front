@@ -17,7 +17,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { useNavigationSession } from "@/lib/use-navigation-session";
+import { NavigationSessionContext, useNavigationSession } from "@/lib/use-navigation-session";
 
 type HomeShellProps = { children: ReactNode };
 
@@ -75,7 +75,7 @@ function Sidebar({ activeSection, closeMenu, profile }: { activeSection: string;
 
       <div className="my-4 h-px bg-gradient-to-r from-transparent via-white/12 to-transparent" />
 
-      <Link href={profile.loggedIn ? "/dashboard" : "/login"} onClick={closeMenu} className="group flex min-h-10 items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold text-white/62 transition hover:bg-white/[.05] hover:text-white focus-visible:outline-2 focus-visible:outline-[#ff2bd6]"><Ticket size={17} className="shrink-0 text-white/38 group-hover:text-[#ff5ddd]" />{profile.loggedIn ? "Mis boletos y perfil" : "Mis boletos"}</Link>
+      <Link href={profile.loggedIn || profile.checking ? "/dashboard" : "/login"} onClick={closeMenu} className="group flex min-h-10 items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold text-white/62 transition hover:bg-white/[.05] hover:text-white focus-visible:outline-2 focus-visible:outline-[#ff2bd6]"><Ticket size={17} className="shrink-0 text-white/38 group-hover:text-[#ff5ddd]" />{profile.loggedIn ? "Mis boletos y perfil" : "Mis boletos"}</Link>
 
       <div className="mt-5 rounded-2xl border border-[#ff2bd6]/18 bg-[radial-gradient(circle_at_100%_0%,rgba(255,43,214,.16),transparent_48%),rgba(255,255,255,.025)] p-4 2xl:mt-auto">
         <span className="inline-flex rounded-full bg-[#ff2bd6]/15 px-2.5 py-1 text-[9px] font-black uppercase tracking-[.17em] text-[#ff75e4]">OSMI Experience</span>
@@ -153,7 +153,7 @@ export function HomeShell({ children }: HomeShellProps) {
           <Link href="#inicio" aria-label="OSMI, inicio" className="flex items-center gap-2 text-xl font-black tracking-[-.06em] text-white"><span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-[#ff36d7] to-[#7c3cff] text-[#100414]"><Ticket size={20} /></span>OSMI</Link>
           <Link href={profile.loggedIn || profile.checking ? "/dashboard" : "/login"} aria-label={profile.loggedIn || profile.checking ? "Abrir perfil" : "Iniciar sesión"} className="grid size-11 place-items-center rounded-xl border border-[#ff2bd6]/25 bg-[#ff2bd6]/10 text-[#ff70e2] focus-visible:outline-2 focus-visible:outline-[#ff2bd6]"><UserRound size={20} /></Link>
         </header>
-        {children}
+        <NavigationSessionContext.Provider value={session}>{children}</NavigationSessionContext.Provider>
       </div>
 
       {mobileMenuOpen && (

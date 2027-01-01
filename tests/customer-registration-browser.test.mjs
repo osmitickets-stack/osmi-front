@@ -274,6 +274,7 @@ test("registration, private paid tickets, recoverable failures and session expir
       throw new Error("Logout did not reach home: " + await page.eval("location.pathname + location.search") + ", logout calls: " + logouts, { cause: error });
     }
     assert.equal(logouts, 1);
+    await until(page, "!!document.querySelector('#inicio a[href=\"/login\"]')");
     await until(companion, "location.pathname === '/login' && !document.cookie.includes('token=')");
     profileUnavailable = true;
     await page.send("Page.navigate", { url: `http://127.0.0.1:${frontPort}/login` });
@@ -292,6 +293,11 @@ test("registration, private paid tickets, recoverable failures and session expir
     await until(page, "!!document.querySelector('#mobile-navigation a[href=\"/dashboard\"]')");
     assert.equal(await page.eval("!!document.querySelector('#mobile-navigation a[href=\"/register\"],#mobile-navigation a[href=\"/login\"]')"), false);
     await page.send("Emulation.clearDeviceMetricsOverride");
+    await page.send("Page.navigate", { url: "http://127.0.0.1:" + frontPort + "/" });
+    await until(page, "!![...document.querySelectorAll('aside a[href=\"/dashboard\"]')].find(link => link.textContent.includes('Mis boletos y perfil'))");
+    assert.equal(await page.eval("!!document.querySelector('#inicio a[href=\"/login\"]')"), false);
+    await page.send("Page.navigate", { url: "http://127.0.0.1:" + frontPort + "/dashboard" });
+    await until(page, "location.pathname === '/dashboard' && document.body.innerText.includes('No tienes boletos')");
 
     history = ["sold", "checked_in", "cancelled", "refunded", ...Array(9).fill("sold")].map((status, index) => ({
       ticketId: "synthetic-ticket-" + index, code: "LOCAL-" + index, status,

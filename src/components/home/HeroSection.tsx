@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useContext, useEffect, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, Clock3, Headphones, MapPin, Search, ShieldCheck, Ticket } from "lucide-react";
+import { NavigationSessionContext } from "@/lib/use-navigation-session";
 import type { NormalizedEvent } from "@/modules/events/utils/normalizer";
 
 type HeroSectionProps = { events: NormalizedEvent[] };
@@ -64,6 +65,7 @@ function CountdownGrid({ countdown }: { countdown: Countdown }) {
 
 export function HeroSection({ events }: HeroSectionProps) {
   const router = useRouter();
+  const session = useContext(NavigationSessionContext);
   const [slideIndex, setSlideIndex] = useState(0);
   const [search, setSearch] = useState("");
   const featured = events.find((event) => event.image_url) ?? events[0];
@@ -101,7 +103,9 @@ export function HeroSection({ events }: HeroSectionProps) {
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <Link href="#ayuda" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/[.08] bg-white/[.025] px-4 text-sm font-bold text-white/68 transition hover:border-[#ff2bd6]/30 hover:text-white"><Headphones size={18} />Ayuda</Link>
             <Link href="/dashboard" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/[.08] bg-white/[.025] px-4 text-sm font-bold text-white/68 transition hover:border-[#ff2bd6]/30 hover:text-white"><Ticket size={18} />Mis boletos</Link>
-            <Link href="/login" className="inline-flex min-h-11 items-center rounded-xl border border-[#ff2bd6]/35 bg-[#ff2bd6]/10 px-5 text-sm font-bold text-white transition hover:bg-[#ff2bd6]/20">Entrar</Link>
+            {session.kind === "guest" && (
+              <Link href="/login" className="inline-flex min-h-11 items-center rounded-xl border border-[#ff2bd6]/35 bg-[#ff2bd6]/10 px-5 text-sm font-bold text-white transition hover:bg-[#ff2bd6]/20">Entrar</Link>
+            )}
           </div>
         </div>
 
