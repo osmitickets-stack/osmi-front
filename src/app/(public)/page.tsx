@@ -87,7 +87,7 @@ export default async function HomePage() {
             <Heart size={27} aria-hidden="true" />
             <h2 id="favorites-title">Favoritos</h2>
             <p>Próximamente podrás guardar los eventos que te interesan.</p>
-            <Link href="/dashboard" className={styles.secondary}>Abrir Mis boletos <ArrowRight size={16} aria-hidden="true" /></Link>
+            <Link href="/favoritos" className={styles.secondary}>Ir a Favoritos <ArrowRight size={16} aria-hidden="true" /></Link>
           </section>
         </div>
 

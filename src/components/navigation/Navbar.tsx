@@ -12,7 +12,7 @@ import { useNavigationSession } from "@/lib/use-navigation-session";
 
 const sections = [
   ["Inicio", "/"], ["Explorar", "/events"], ["Categorías", "/events#categorias"],
-  ["Noticias", "/#noticias"], ["Promociones", "/#ofertas"], ["Favoritos", "/#favoritos"],
+  ["Noticias", "/#noticias"], ["Promociones", "/#ofertas"], ["Favoritos", "/favoritos"],
   ["Organizadores", "/para-organizadores"], ["Desfragmentado", "/desfragmentado"],
   ["Minijuegos", "/minijuegos"], ["Ayuda", "/ayuda"],
 ] as const;
