@@ -9,6 +9,7 @@ import { Footer } from "@/components/navigation/Footer";
 import EventMapWrapper from "@/components/events/EventMapWrapper";
 import BuyTicketCard from "@/components/events/BuyTicketCard";
 import { PublicReadNotice } from "@/components/events/PublicReadNotice";
+import { EventDescription } from "@/components/events/EventDescription";
 import { readEvent, readEventTicketTypes } from "@/modules/events/public-api";
 import styles from "@/components/events/event-experience.module.css";
 
@@ -99,7 +100,7 @@ export default async function EventPage({ params }: { params: Promise<{ public_i
           <div className={styles.story}>
             {event.description && <section className={styles.panel} aria-labelledby="event-description-title">
               <h2 id="event-description-title">Sobre el evento</h2>
-              <p className={styles.description}>{event.description}</p>
+              <EventDescription text={event.description} />
             </section>}
             <section className={styles.panel} aria-labelledby="event-map-title">
               <h2 id="event-map-title">Cómo llegar</h2>

@@ -55,3 +55,10 @@
   .details { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-width:24rem) { .ticket { grid-template-columns:minmax(0,1fr); } .quantity,.add { justify-self:start; } }
+
+.description { display:grid; gap:1rem; }
+.descriptionBlock { display:grid; gap:.45rem; }
+.descriptionBlock h3 { font-weight:780; color:#f8ebff; line-height:1.3; }
+.descriptionBlock ul { list-style:disc; padding-inline-start:1.2rem; display:grid; gap:.35rem; }
+.descriptionBlock li::marker { color:#ff9ae5; }
+.descriptionBlock strong { font-weight:750; color:#f8ebff; }
