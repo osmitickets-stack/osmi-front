@@ -59,6 +59,7 @@ test("registration, private paid tickets, recoverable failures and session expir
   let issuedToken = "";
   let effectiveRole = "customer";
   let expired = false;
+  let profileUnavailable = false;
   let history = [];
   let readFailure = "";
   let unavailable = "";
@@ -98,6 +99,10 @@ test("registration, private paid tickets, recoverable failures and session expir
         logouts++; issuedToken = ""; res.end("{}"); return;
       }
       if (req.url === `/v1/users/${userId}`) {
+        if (profileUnavailable) {
+          res.removeHeader("Access-Control-Allow-Origin");
+          res.statusCode = 503; res.end(JSON.stringify({ code: "OSMI_MAINTENANCE" })); return;
+        }
         res.end(JSON.stringify({ userId, name: "Synthetic Buyer", status: "active", role: effectiveRole })); return;
       }
       if (req.url === "/v1/organizers/me") { res.end('{"organizers":[]}'); return; }
@@ -134,7 +139,7 @@ test("registration, private paid tickets, recoverable failures and session expir
   let log = "";
   front.stdout.on("data", (chunk) => { log += chunk.toString(); });
   front.stderr.on("data", (chunk) => { log += chunk.toString(); });
-  let edge, browser, page;
+  let edge, browser, page, companion;
   try {
     let ready = false;
     for (let i = 0; i < 400 && !ready; i++) {
@@ -257,9 +262,15 @@ test("registration, private paid tickets, recoverable failures and session expir
     await page.eval("window.dispatchEvent(new Event('focus'))");
     await until(page, `!${scanner} && !${admin} && !!document.querySelector('button[aria-label="Cerrar sesión"]')`);
 
+    const shadowTab = await fetch("http://127.0.0.1:" + debugPort + "/json/new?about:blank", { method: "PUT" });
+    companion = await cdp(await shadowTab.json());
+    await companion.send("Page.navigate", { url: "http://127.0.0.1:" + frontPort + "/dashboard" });
+    await until(companion, "location.pathname === '/dashboard' && document.body.innerText.includes('No tienes boletos')");
     await page.eval("document.querySelector('button[aria-label=\"Cerrar sesión\"]').click()");
     await until(page, "location.pathname === '/' && !document.cookie.includes('token=')");
     assert.equal(logouts, 1);
+    await until(companion, "location.pathname === '/login' && !document.cookie.includes('token=')");
+    profileUnavailable = true;
     await page.send("Page.navigate", { url: `http://127.0.0.1:${frontPort}/login` });
     await until(page, "Object.keys(document.querySelector('#login-email')||{}).some(k=>k.startsWith('__reactFiber$'))");
     assert.equal(await page.eval("document.querySelector('#account-title').textContent.trim()"), "Qué gusto verte de nuevo");
@@ -271,6 +282,11 @@ test("registration, private paid tickets, recoverable failures and session expir
     await page.eval("document.querySelector('#login-email').closest('form').querySelector('button[type=submit]').click()");
     await until(page, "location.pathname === '/dashboard' && document.body?.innerText.includes('No tienes boletos')");
     assert.equal(logins, 2);
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await page.eval("document.querySelector('button[aria-controls=mobile-navigation]').click()");
+    await until(page, "!!document.querySelector('#mobile-navigation a[href=\"/dashboard\"]')");
+    assert.equal(await page.eval("!!document.querySelector('#mobile-navigation a[href=\"/register\"],#mobile-navigation a[href=\"/login\"]')"), false);
+    await page.send("Emulation.clearDeviceMetricsOverride");
 
     history = ["sold", "checked_in", "cancelled", "refunded", ...Array(9).fill("sold")].map((status, index) => ({
       ticketId: "synthetic-ticket-" + index, code: "LOCAL-" + index, status,
@@ -334,7 +350,7 @@ test("registration, private paid tickets, recoverable failures and session expir
     assert.equal(await page.eval("document.body.innerText.includes('private synthetic session detail')"), false);
   } finally {
     if (browser) await Promise.race([browser.send("Browser.close").catch(() => {}), sleep(500)]);
-    page?.close(); browser?.close(); edge?.kill(); front.kill();
+    companion?.close(); page?.close(); browser?.close(); edge?.kill(); front.kill();
     api.closeAllConnections(); api.close();
     await rm(profile, { recursive: true, force: true, maxRetries: 15, retryDelay: 300 });
   }

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowLeft, ArrowRight, Calendar, LogOut, MapPin, Sparkles, Ticket } from "lucide-react";
 import { Navbar } from "@/components/navigation/Navbar";
-import { logoutAndRedirect, sessionToken } from "@/lib/browser-session";
+import { logoutAndRedirect, onSessionChange, sessionToken } from "@/lib/browser-session";
 import { accountIdFromToken } from "@/lib/current-account";
 import { TicketRefundPanel } from "@/components/refunds/TicketRefundPanel";
 import { PrivateTicketDetail, TicketEventTime, ticketStatus, ticketStatuses, usePrivateTicketRead, type BuyerTicket } from "@/components/PrivateTicket";
@@ -43,9 +43,11 @@ export default function DashboardPage() {
         setRefresh(value => value + 1);
       }
     };
+    const unsubscribe = onSessionChange(() => setOpenTicket(null));
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pageshow", onRestore);
     return () => {
+      unsubscribe();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pageshow", onRestore);
     };

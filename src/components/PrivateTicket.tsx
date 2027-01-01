@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import { clearSession, sessionToken } from "@/lib/browser-session";
+import { clearSession, onSessionChange, sessionToken } from "@/lib/browser-session";
 
 export interface BuyerTicket {
   ticketId: string;
@@ -50,28 +50,42 @@ type ReadState<T> = { path: string; revision: number; result?: T; error?: number
 export function usePrivateTicketRead<T>(path: string, revision: number) {
   const [state, setState] = useState<ReadState<T>>();
   useEffect(() => {
-    const controller = new AbortController();
-    const frame = requestAnimationFrame(() => {
-      const token = sessionToken();
-      if (!token) {
-        window.location.replace("/login");
-        return;
-      }
-      const current = () => !controller.signal.aborted && sessionToken() === token;
-      void api.get<T>(path, token, { cache: "no-store", signal: controller.signal }).then(result => {
-        if (current()) setState({ path, revision, result, token });
-      }).catch(error => {
-        if (!current()) return;
-        const status = error instanceof ApiError ? error.status : 0;
-        if (status === 401) {
-          clearSession(token);
-          window.location.replace("/login?expired=1");
+    let controller: AbortController | undefined;
+    let frame = 0;
+    function refresh() {
+      controller?.abort();
+      cancelAnimationFrame(frame);
+      const request = new AbortController();
+      controller = request;
+      frame = requestAnimationFrame(() => {
+        const token = sessionToken();
+        if (!token) {
+          window.location.replace("/login");
           return;
         }
-        setState({ path, revision, error: status, token });
+        const current = () => !request.signal.aborted && sessionToken() === token;
+        void api.get<T>(path, token, { cache: "no-store", signal: request.signal }).then(result => {
+          if (current()) setState({ path, revision, result, token });
+        }).catch(error => {
+          if (!current()) return;
+          const status = error instanceof ApiError ? error.status : 0;
+          if (status === 401) {
+            clearSession(token);
+            window.location.replace("/login?expired=1");
+            return;
+          }
+          setState({ path, revision, error: status, token });
+        });
       });
+    }
+    refresh();
+    const unsubscribe = onSessionChange(remote => {
+      controller?.abort();
+      cancelAnimationFrame(frame);
+      setState(undefined);
+      if (remote || sessionToken()) refresh();
     });
-    return () => { cancelAnimationFrame(frame); controller.abort(); };
+    return () => { unsubscribe(); controller?.abort(); cancelAnimationFrame(frame); };
   }, [path, revision]);
   return state?.path === path && state.revision === revision ? state : undefined;
 }

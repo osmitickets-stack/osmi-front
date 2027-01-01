@@ -4,60 +4,47 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, LogOut, Menu, Search, Ticket, X } from "lucide-react";
-import { API_BASE_URL } from "@/lib/api";
+import { api } from "@/lib/api";
 import { logoutAndRedirect, sessionToken } from "@/lib/browser-session";
-import { readCurrentAccount } from "@/lib/current-account";
+import { useNavigationSession } from "@/lib/use-navigation-session";
 
 export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
-  const [loggedIn, setLoggedIn] = useState(false);
-  const [organizer, setOrganizer] = useState(false);
-  const [admin, setAdmin] = useState(false);
-  const [scanner, setScanner] = useState(false);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const session = useNavigationSession(pathname);
+  const loggedIn = session.kind === "authenticated";
+  const token = session.kind === "authenticated" && session.account ? session.token : undefined;
+  const role = session.kind === "authenticated" ? session.account?.role : undefined;
+  const [access, setAccess] = useState<{
+    token: string;
+    role: string;
+    organizer: boolean;
+    scanner: boolean;
+  }>();
 
   useEffect(() => {
-    let pending: AbortController | undefined;
-    const refresh = () => {
-      pending?.abort();
-      const controller = new AbortController();
-      pending = controller;
-      const token = sessionToken();
-      const current = () => !controller.signal.aborted && sessionToken() === token;
-      setLoggedIn(false); setOrganizer(false); setAdmin(false); setScanner(false);
-      if (!token) return;
-      void (async () => {
-        try {
-          const options = { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" as const, signal: controller.signal };
-          const user = await readCurrentAccount(token, controller.signal);
-          if (!user || !current()) return;
-          setLoggedIn(true);
-          setAdmin(user.role === "admin");
-          const response = await fetch(`${API_BASE_URL}/v1/organizers/me`, options);
-          const data = response.ok ? await response.json() : null;
-          const approved = Array.isArray(data?.organizers) && data.organizers.length > 0;
-          if (!current()) return;
-          setOrganizer(approved);
-          if (approved || user.role === "staff" || user.role === "admin") {
-            const eventsResponse = await fetch(`${API_BASE_URL}/v1/check-in/events`, options);
-            const result = eventsResponse.ok ? await eventsResponse.json() : null;
-            if (current()) setScanner(Array.isArray(result?.events) && result.events.length > 0);
-          }
-        } catch {
-          // Leave the restricted links hidden when authorization could not be checked.
-        }
-      })();
-    };
-    const frame = requestAnimationFrame(refresh);
-    window.addEventListener("focus", refresh);
-    return () => {
-      pending?.abort();
-      cancelAnimationFrame(frame);
-      window.removeEventListener("focus", refresh);
-    };
-  }, [pathname]);
+    if (!token || !role) return;
+    const controller = new AbortController();
+    const options = { cache: "no-store" as const, signal: controller.signal };
+    void (async () => {
+      const organizers = await api.get<{ organizers?: unknown }>("/v1/organizers/me", token, options).catch(() => null);
+      const organizer = Array.isArray(organizers?.organizers) && organizers.organizers.length > 0;
+      const events = organizer || role === "staff" || role === "admin"
+        ? await api.get<{ events?: unknown }>("/v1/check-in/events", token, options).catch(() => null)
+        : null;
+      if (!controller.signal.aborted && sessionToken() === token) {
+        setAccess({ token, role, organizer, scanner: Array.isArray(events?.events) && events.events.length > 0 });
+      }
+    })();
+    return () => controller.abort();
+  }, [token, role, session]);
+
+  const currentAccess = access?.token === token && access?.role === role ? access : undefined;
+  const organizer = currentAccess?.organizer === true;
+  const scanner = currentAccess?.scanner === true;
+  const admin = role === "admin";
 
   const navigateSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -67,7 +54,7 @@ export function Navbar() {
   };
 
   const logout = () => {
-    setLoggedIn(false); setOrganizer(false); setAdmin(false); setScanner(false); setOpen(false);
+    setOpen(false);
     void logoutAndRedirect();
   };
 
@@ -99,11 +86,13 @@ export function Navbar() {
               {restrictedLinks.map(link => <Link key={link.href} href={link.href} className={linkClass(pathname.startsWith(link.href))}>{link.label}</Link>)}
               <button type="button" onClick={logout} aria-label="Cerrar sesión" title="Cerrar sesión" className="grid size-11 place-items-center rounded-xl text-muted transition hover:bg-white/[.06] hover:text-white"><LogOut size={18} /></button>
             </>
-          ) : (
+          ) : session.kind === "guest" ? (
             <>
               <Link href="/login" className={linkClass(pathname === "/login")}>Entrar</Link>
               <Link href="/register" className="inline-flex min-h-11 items-center rounded-xl bg-primary px-5 text-sm font-bold text-[#16051a] transition hover:bg-[#ff78e3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Crear cuenta</Link>
             </>
+          ) : session.kind !== "checking" && (
+            <button type="button" onClick={logout} className={linkClass(false)}>Cerrar sesión</button>
           )}
         </div>
         <button type="button" aria-label={open ? "Cerrar menú" : "Abrir menú"} aria-expanded={open} aria-controls="mobile-navigation" onClick={() => setOpen(!open)} className="ml-auto grid size-11 place-items-center rounded-xl border border-white/10 text-white md:hidden">{open ? <X size={21} /> : <Menu size={21} />}</button>
@@ -113,7 +102,7 @@ export function Navbar() {
         <nav aria-label="Navegación móvil" className="mx-auto grid max-w-xl gap-1">
           {[["Explorar eventos","/events"],["Categorías","/events#categorias"],["Para organizadores","/para-organizadores"],["Ayuda y reembolsos","/ayuda"]].map(([label, href]) => <Link key={href} href={href} onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-white/85 hover:bg-white/[.06]">{label}</Link>)}
           <div className="mt-2 border-t border-white/10 pt-3">
-            {loggedIn ? <><Link href="/dashboard" onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-white">Mis boletos</Link>{restrictedLinks.map(link => <Link key={link.href} href={link.href} onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-white">{link.label}</Link>)}<button type="button" onClick={logout} className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm text-muted">Cerrar sesión</button></> : <div className="grid grid-cols-2 gap-3"><Link href="/login" onClick={() => setOpen(false)} className="flex min-h-11 items-center justify-center rounded-xl border border-white/20 text-sm font-semibold text-white">Entrar</Link><Link href="/register" onClick={() => setOpen(false)} className="flex min-h-11 items-center justify-center rounded-xl bg-primary text-sm font-bold text-[#16051a]">Crear cuenta</Link></div>}
+            {loggedIn ? <><Link href="/dashboard" onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-white">Mis boletos</Link>{restrictedLinks.map(link => <Link key={link.href} href={link.href} onClick={() => setOpen(false)} className="flex min-h-11 items-center rounded-xl px-3 text-sm font-semibold text-white">{link.label}</Link>)}<button type="button" onClick={logout} className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm text-muted">Cerrar sesión</button></> : session.kind === "guest" ? <div className="grid grid-cols-2 gap-3"><Link href="/login" onClick={() => setOpen(false)} className="flex min-h-11 items-center justify-center rounded-xl border border-white/20 text-sm font-semibold text-white">Entrar</Link><Link href="/register" onClick={() => setOpen(false)} className="flex min-h-11 items-center justify-center rounded-xl bg-primary text-sm font-bold text-[#16051a]">Crear cuenta</Link></div> : session.kind === "unavailable" ? <button type="button" onClick={logout} className="flex min-h-11 w-full items-center rounded-xl px-3 text-sm text-muted">Cerrar sesión</button> : null}
           </div>
         </nav>
       </div>}

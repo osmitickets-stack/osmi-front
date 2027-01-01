@@ -17,13 +17,13 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { sessionToken } from "@/lib/browser-session";
-import { readCurrentAccount } from "@/lib/current-account";
+import { useNavigationSession } from "@/lib/use-navigation-session";
 
 type HomeShellProps = { children: ReactNode };
 
 type ProfileSummary = {
   loggedIn: boolean;
+  checking: boolean;
   name: string;
   email: string;
   avatarUrl?: string;
@@ -89,7 +89,7 @@ function Sidebar({ activeSection, closeMenu, profile }: { activeSection: string;
             )}
             <span className="min-w-0 text-left"><span className="block truncate text-xs font-black text-white">{profile.name || "Mi perfil"}</span><span className="mt-0.5 block truncate text-[10px] text-white/46">Ver cuenta y boletos</span></span>
           </Link>
-        ) : (
+        ) : profile.checking ? null : (
           <Link href="/login" onClick={closeMenu} className="mt-4 inline-flex min-h-10 w-full items-center justify-center rounded-xl bg-[#ff2bd6] px-3 py-2 text-center text-xs font-black text-[#17051b] transition hover:bg-[#ff73e3] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">Entrar o crear cuenta</Link>
         )}
       </div>
@@ -100,27 +100,15 @@ function Sidebar({ activeSection, closeMenu, profile }: { activeSection: string;
 export function HomeShell({ children }: HomeShellProps) {
   const [activeSection, setActiveSection] = useState("inicio");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [profile, setProfile] = useState<ProfileSummary>({ loggedIn: false, name: "", email: "" });
-
-  useEffect(() => {
-    let cancelled = false;
-    const frame = window.requestAnimationFrame(() => {
-      const token = sessionToken();
-      if (!token) return;
-      void (async () => {
-        try {
-          const user = await readCurrentAccount(token, AbortSignal.timeout(5000));
-          if (user && !cancelled && sessionToken() === token) {
-            const avatarUrl = user.avatarUrl?.startsWith("https://") ? user.avatarUrl : undefined;
-            setProfile({ loggedIn: true, name: user.name ?? "", email: user.email ?? "", avatarUrl });
-          }
-        } catch {
-          // La navegación sigue disponible aunque falle el resumen del perfil.
-        }
-      })();
-    });
-    return () => { cancelled = true; window.cancelAnimationFrame(frame); };
-  }, []);
+  const session = useNavigationSession("/");
+  const account = session.kind === "authenticated" ? session.account : null;
+  const profile: ProfileSummary = {
+    loggedIn: session.kind === "authenticated",
+    checking: session.kind === "checking" || session.kind === "unavailable",
+    name: account?.name ?? "",
+    email: account?.email ?? "",
+    avatarUrl: account?.avatarUrl?.startsWith("https://") ? account.avatarUrl : undefined,
+  };
 
   useEffect(() => {
     let frame = 0;
@@ -163,7 +151,7 @@ export function HomeShell({ children }: HomeShellProps) {
         <header className="sticky top-0 z-50 flex h-16 items-center justify-between border-b border-white/[.07] bg-[#070510]/95 px-4 backdrop-blur-xl xl:hidden">
           <button type="button" onClick={() => setMobileMenuOpen(true)} aria-label="Abrir menú" aria-expanded={mobileMenuOpen} className="grid size-11 place-items-center rounded-xl border border-white/10 bg-white/[.04] text-white focus-visible:outline-2 focus-visible:outline-[#ff2bd6]"><Menu size={21} /></button>
           <Link href="#inicio" aria-label="OSMI, inicio" className="flex items-center gap-2 text-xl font-black tracking-[-.06em] text-white"><span className="grid size-9 place-items-center rounded-xl bg-gradient-to-br from-[#ff36d7] to-[#7c3cff] text-[#100414]"><Ticket size={20} /></span>OSMI</Link>
-          <Link href={profile.loggedIn ? "/dashboard" : "/login"} aria-label={profile.loggedIn ? "Abrir perfil" : "Iniciar sesión"} className="grid size-11 place-items-center rounded-xl border border-[#ff2bd6]/25 bg-[#ff2bd6]/10 text-[#ff70e2] focus-visible:outline-2 focus-visible:outline-[#ff2bd6]"><UserRound size={20} /></Link>
+          <Link href={profile.loggedIn || profile.checking ? "/dashboard" : "/login"} aria-label={profile.loggedIn || profile.checking ? "Abrir perfil" : "Iniciar sesión"} className="grid size-11 place-items-center rounded-xl border border-[#ff2bd6]/25 bg-[#ff2bd6]/10 text-[#ff70e2] focus-visible:outline-2 focus-visible:outline-[#ff2bd6]"><UserRound size={20} /></Link>
         </header>
         {children}
       </div>
