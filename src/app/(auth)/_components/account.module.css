@@ -12,7 +12,7 @@
   min-inline-size: 0;
   min-block-size: 100svh;
   overflow-x: clip;
-  padding: clamp(.7rem, 2.6vh, 1.4rem) max(1.125rem, calc((100% - 72rem) / 2));
+
   color: var(--foreground);
   background:
     radial-gradient(ellipse at 8% 49%, #ff2bd624, transparent 43%),
@@ -65,7 +65,7 @@
   width: 100%;
   min-inline-size: 0;
   gap: clamp(2rem, 5.3vw, 6rem);
-  padding-block: clamp(1rem, 3.5vh, 2.7rem);
+  padding: clamp(1rem, 3.5vh, 2.7rem) max(1.125rem, calc((100% - 72rem) / 2));
 }
 
 .ticketArea { min-width: 0; padding-inline: clamp(.25rem, 1.2vw, 1rem); }

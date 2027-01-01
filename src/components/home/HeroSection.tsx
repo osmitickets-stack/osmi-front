@@ -111,9 +111,9 @@ export function HeroSection() {
       <aside className={styles.heroAside} aria-label="Evento exclusivo">
         <section className={styles.exclusive}>
           <p className={styles.kicker}><Star size={15} aria-hidden="true" /> Espacio exclusivo</p>
-          <h2>Próximo evento destacado</h2>
-          <p>Todavía no hay un evento exclusivo confirmado.</p>
-          <Link href="/events" className={styles.secondary}>Ver eventos publicados <ArrowRight size={16} aria-hidden="true" /></Link>
+          <h2>Tu evento podría estar aquí</h2>
+          <p>Dale a tu público una razón para marcar la fecha. Conoce cómo preparar tu evento con OSMI.</p>
+          <Link href="/para-organizadores" className={styles.secondary}>Quiero organizar un evento <ArrowRight size={16} aria-hidden="true" /></Link>
         </section>
         <section className={styles.clock} aria-label="Cuenta regresiva del evento exclusivo">
           <p className={styles.kicker}><Clock3 size={16} aria-hidden="true" /> Cuenta regresiva</p>

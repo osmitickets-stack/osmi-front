@@ -3,15 +3,17 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { ArrowLeft, CalendarDays, Clock3, MapPin } from "lucide-react";
+import { ArrowDown, ArrowLeft, CalendarDays, Clock3, MapPin, Ticket } from "lucide-react";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 import EventMapWrapper from "@/components/events/EventMapWrapper";
 import BuyTicketCard from "@/components/events/BuyTicketCard";
 import { PublicReadNotice } from "@/components/events/PublicReadNotice";
 import { readEvent, readEventTicketTypes } from "@/modules/events/public-api";
+import styles from "@/components/events/event-experience.module.css";
 
 const getEvent = cache(readEvent);
+const eventTimeZone = "America/Mexico_City";
 
 export async function generateMetadata({ params }: { params: Promise<{ public_id: string }> }): Promise<Metadata> {
   const { public_id } = await params;
@@ -37,68 +39,77 @@ export default async function EventPage({ params }: { params: Promise<{ public_i
   if (!result.ok) {
     if (result.issue === "not-found") notFound();
     return (
-      <div className="flex min-h-screen flex-col bg-background">
+      <div className="flex min-h-svh flex-col">
         <Navbar />
-        <main className="section-inner flex-1 px-4 py-12">
+        <main className={styles.frame}>
           <PublicReadNotice issue={result.issue} subject="el evento" />
-          <Link href="/events" className="mt-6 inline-flex min-h-11 items-center text-primary">Volver a eventos</Link>
+          <Link href="/events" className={styles.back}><ArrowLeft size={17} aria-hidden="true" /> Volver a eventos</Link>
         </main>
         <Footer />
       </div>
     );
   }
+
   const event = result.data;
   const availability = event.soldOut ? null : await readEventTicketTypes(event.public_id);
   const date = new Date(event.start_date);
-  const formattedDate = date.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-  const formattedTime = date.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
-  const hasMap = typeof event.latitude === "number" && typeof event.longitude === "number" && Number.isFinite(event.latitude) && Number.isFinite(event.longitude) && Math.abs(event.latitude) <= 90 && Math.abs(event.longitude) <= 180 && (event.latitude !== 0 || event.longitude !== 0);
+  const hasDate = Number.isFinite(date.getTime()) && Boolean(event.start_date);
+  const formattedDate = hasDate ? date.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: eventTimeZone }) : "Fecha por confirmar";
+  const formattedTime = hasDate ? date.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", timeZone: eventTimeZone, timeZoneName: "short" }) : "";
+  const venue = event.location === "Próximamente" ? "" : event.location;
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-svh flex-col">
       <Navbar />
-      <main className="flex-1">
-        <div className="section-inner px-4 pt-6 sm:px-6 lg:px-8">
-          <Link href="/events" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-muted transition hover:text-white"><ArrowLeft size={16} /> Volver a eventos</Link>
-        </div>
-        <section className="section-inner px-4 pt-4 sm:px-6 lg:px-8">
-          <div className="relative isolate flex min-h-[440px] items-end overflow-hidden rounded-[28px] border border-white/10 bg-[#180e2e] sm:min-h-[500px] sm:rounded-[36px]">
-            {event.image_url ? <Image src={event.image_url} alt="" fill priority sizes="(max-width: 1280px) 100vw, 1280px" className="object-cover" /> : <div className="absolute inset-0 bg-[radial-gradient(circle_at_80%_20%,#602483,transparent_45%),linear-gradient(120deg,#261440,#0b0918)]" />}
-            <div className="absolute inset-0 bg-gradient-to-t from-[#080510]/95 via-[#080510]/60 to-[#080510]/10" />
-            <div className="relative z-10 max-w-4xl p-6 sm:p-10 lg:p-12">
-              {event.min_price > 0 && <p className="mb-4 w-fit rounded-full border border-primary/35 bg-primary/15 px-3 py-1.5 text-xs font-bold text-[#ff80e7]">Desde ${event.min_price.toLocaleString("es-MX")} MXN</p>}
-              <h1 className="text-[clamp(2.3rem,5vw,4.8rem)] font-black leading-[1.05] tracking-[-.05em] text-white">{event.name}</h1>
-              <div className="mt-6 flex flex-wrap gap-3 text-sm text-white/85">
-                <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/35 px-3 py-2 backdrop-blur"><CalendarDays size={16} className="text-primary" />{formattedDate}</span>
-                <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/35 px-3 py-2 backdrop-blur"><Clock3 size={16} className="text-primary" />{formattedTime}</span>
-                {event.location && <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-black/35 px-3 py-2 backdrop-blur"><MapPin size={16} className="text-primary" />{event.location}</span>}
-              </div>
-            </div>
+      <main className={styles.frame}>
+        <Link href="/events" className={styles.back}><ArrowLeft size={17} aria-hidden="true" /> Volver a eventos</Link>
+
+        <section className={styles.hero} aria-labelledby="event-title">
+          <div className={styles.heroCopy}>
+            <p className={styles.eyebrow}><Ticket size={16} aria-hidden="true" /> En cartelera</p>
+            <h1 id="event-title">{event.name}</h1>
+            <ul className={styles.facts} aria-label="Datos del evento">
+              <li><CalendarDays size={19} aria-hidden="true" /><div><span>Fecha</span><strong>{formattedDate}</strong></div></li>
+              {formattedTime && <li><Clock3 size={19} aria-hidden="true" /><div><span>Hora</span><strong>{formattedTime}</strong></div></li>}
+              <li><MapPin size={19} aria-hidden="true" /><div><span>Lugar</span><strong>{venue || "Por confirmar"}</strong></div></li>
+            </ul>
+            <a className={styles.primary} href="#seleccion-boletos">Ver boletos <ArrowDown size={17} aria-hidden="true" /></a>
           </div>
+          {event.image_url && (
+            <figure className={styles.art}>
+              <Image src={event.image_url} alt={`Cartel de ${event.name}`} fill preload sizes="(max-width: 760px) 100vw, (max-width: 1280px) 45vw, 560px" />
+            </figure>
+          )}
         </section>
-        <div className="section-inner grid gap-8 px-4 py-12 sm:px-6 sm:py-16 lg:grid-cols-[minmax(0,1.7fr)_minmax(300px,.8fr)] lg:gap-10 lg:px-8">
-          <div className="min-w-0 space-y-6">
-            {event.description && <section className="rounded-3xl border border-white/10 bg-[#111024] p-6 sm:p-8"><p className="mb-3 text-xs font-bold uppercase tracking-[.18em] text-primary">La experiencia</p><h2 className="text-2xl font-bold tracking-tight text-white">Sobre el evento</h2><p className="mt-5 whitespace-pre-wrap text-sm leading-7 text-white/75 sm:text-base">{event.description}</p></section>}
-            <section className="rounded-3xl border border-white/10 bg-[#111024] p-6 sm:p-8">
-              <p className="mb-3 text-xs font-bold uppercase tracking-[.18em] text-primary">Cómo llegar</p>
-              <h2 className="text-2xl font-bold tracking-tight text-white">Ubicación</h2>
-              <p className="mt-4 flex items-start gap-2 text-sm leading-6 text-muted"><MapPin size={17} className="mt-0.5 shrink-0 text-primary" />{event.location || "Ubicación por confirmar"}</p>
-              {hasMap && <div className="mt-6 overflow-hidden rounded-2xl border border-white/10"><EventMapWrapper location={event.location || "Lugar del evento"} latitude={event.latitude} longitude={event.longitude} /></div>}
-              {!hasMap && <p className="mt-5 rounded-xl border border-white/10 bg-white/[.03] p-4 text-sm leading-6 text-muted">El mapa estará disponible cuando el organizador confirme las coordenadas del lugar.</p>}
-            </section>
-          </div>
-          <div className="min-w-0">
+
+        <div className={styles.details}>
+          <section id="seleccion-boletos" className={styles.select} aria-labelledby="event-tickets-title">
+            <div>
+              <h2 id="event-tickets-title">Elige tus boletos</h2>
+              <p className={styles.muted}>Consulta los tipos y selecciona la cantidad que necesitas.</p>
+            </div>
             {availability && !availability.ok ? (
               <PublicReadNotice issue={availability.issue} subject="la disponibilidad de boletos" />
             ) : (
-              <BuyTicketCard eventId={event.public_id} eventName={event.name} formattedDate={formattedDate} formattedTime={formattedTime} location={event.location} ticketTypes={availability?.data ?? []} soldOut={event.soldOut} />
+              <BuyTicketCard eventId={event.public_id} eventName={event.name} formattedDate={formattedDate} formattedTime={formattedTime}
+                location={venue} ticketTypes={availability?.data ?? []} soldOut={event.soldOut} />
             )}
+          </section>
+
+          <div className={styles.story}>
+            {event.description && <section className={styles.panel} aria-labelledby="event-description-title">
+              <h2 id="event-description-title">Sobre el evento</h2>
+              <p className={styles.description}>{event.description}</p>
+            </section>}
+            <section className={styles.panel} aria-labelledby="event-map-title">
+              <h2 id="event-map-title">Cómo llegar</h2>
+              <p className={styles.muted}>{venue || "Lugar por confirmar."}</p>
+              <EventMapWrapper location={venue} latitude={event.latitude} longitude={event.longitude} />
+            </section>
           </div>
         </div>
-        <div className="section-inner px-4 pb-16 sm:px-6 lg:px-8"><Link href="/events" className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-primary hover:text-white">Explorar más eventos <ArrowLeft size={16} className="rotate-180" /></Link></div>
       </main>
       <Footer />
     </div>
   );
 }
-

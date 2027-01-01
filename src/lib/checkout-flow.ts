@@ -6,26 +6,92 @@ type CheckoutApi = {
 
 type CheckoutStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-export type CheckoutCoordinator = {
-  run<T>(fn: (shared: CheckoutStore) => Promise<T>): Promise<T>;
+type SharedCheckoutStore = {
+  getItem(key: string): string | null | Promise<string | null>;
+  setItem(key: string, value: string): unknown;
+  removeItem(key: string): unknown;
 };
 
+export type CheckoutCoordinator = {
+  run<T>(fn: (shared: SharedCheckoutStore) => Promise<T>): Promise<T>;
+};
+
+type AttemptMarker = { id: string; recoveryKey: string };
 const sharedAttemptKey = "osmi_checkout_attempt";
+const databaseName = "osmi-checkout";
+const objectStore = "coordination";
+export const checkoutSessionKey = "osmi_checkout_session";
+
+export async function checkoutSessionIdentity(token?: string): Promise<string> {
+  if (!token) return "guest";
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function readMarker(value: string | null): AttemptMarker | null {
+  if (value === null) return null;
+  try {
+    const marker = JSON.parse(value);
+    if (typeof marker?.id === "string" && marker.id &&
+        typeof marker.recoveryKey === "string" && marker.recoveryKey) {
+      return { id: marker.id, recoveryKey: marker.recoveryKey };
+    }
+  } catch { /* An unreadable attempt does not permit starting another. */ }
+  throw new PendingOrderConflict();
+}
+
+function openCheckoutDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(databaseName, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(objectStore);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = request.onblocked = () => reject(new PendingOrderConflict());
+  });
+}
+
+function shareTransaction<T>(db: IDBDatabase, mode: IDBTransactionMode,
+  run: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(objectStore, mode);
+    const request = run(tx.objectStore(objectStore));
+    tx.oncomplete = () => resolve(request.result);
+    tx.onabort = tx.onerror = () => reject(new PendingOrderConflict());
+  });
+}
 
 export function browserCheckoutCoordinator(): CheckoutCoordinator {
   return {
-    async run<T>(fn: (shared: CheckoutStore) => Promise<T>): Promise<T> {
-      // Fail closed when the browser cannot serialize checkout starts across
-      // tabs. The database still enforces uniqueness for a supplied attempt.
-      if (!navigator.locks || !window.localStorage) throw new PendingOrderConflict();
-      return await navigator.locks.request(
-        "osmi-checkout-attempt",
-        { mode: "exclusive" },
-        () => fn(window.localStorage),
-      );
+    async run<T>(fn: (shared: SharedCheckoutStore) => Promise<T>): Promise<T> {
+      if (!navigator.locks || !window.indexedDB) throw new PendingOrderConflict();
+      return navigator.locks.request("osmi-checkout-attempt", { mode: "exclusive" }, async () => {
+        const db = await openCheckoutDatabase();
+        const shared = {
+          getItem: async (key: string) => (await shareTransaction(db, "readonly", store => store.get(key))) ?? null,
+          setItem: (key: string, value: string) => shareTransaction(db, "readwrite", store => store.put(value, key)),
+          removeItem: (key: string) => shareTransaction(db, "readwrite", store => store.delete(key)),
+        };
+        try {
+          // Preserve only the opaque recovery marker from a previous release.
+          // No new checkout data is written to localStorage.
+          const old = readMarker(window.localStorage.getItem(sharedAttemptKey));
+          if (old) {
+            const existing = readMarker(await shared.getItem(sharedAttemptKey));
+            if (existing && (existing.id !== old.id || existing.recoveryKey !== old.recoveryKey)) {
+              throw new PendingOrderConflict();
+            }
+            if (!existing) await shared.setItem(sharedAttemptKey, JSON.stringify(old));
+            window.localStorage.removeItem(sharedAttemptKey);
+          }
+          return await fn(shared);
+        } finally {
+          db.close();
+        }
+      });
     },
   };
 }
+
 
 function newCheckoutProof(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -37,12 +103,13 @@ export async function clearCompletedCheckoutAttempt(store: CheckoutStore, coordi
   if (!attemptId) return;
   await coordinator.run(async (shared) => {
     let current: { id?: string } | null;
-    try { current = JSON.parse(shared.getItem(sharedAttemptKey) || "null"); }
+    try { current = readMarker(await shared.getItem(sharedAttemptKey)); }
     catch { return; }
-    if (current?.id === attemptId) shared.removeItem(sharedAttemptKey);
+    if (current?.id === attemptId) await shared.removeItem(sharedAttemptKey);
   });
   store.removeItem("osmi_checkout_attempt_id");
   store.removeItem(checkoutPolicyKey);
+  store.removeItem(checkoutSessionKey);
 }
 
 export type CheckoutTicket = { ticketTypeId: string; quantity: number };
@@ -63,7 +130,14 @@ export function cartIdentity(tickets: CheckoutTicket[]): string {
 export async function prepareCheckout(
   api: CheckoutApi,
   store: CheckoutStore,
-  input: { email: string; name: string; tickets: CheckoutTicket[]; token?: string; acceptedPolicyVersion?: string },
+  input: {
+    email: string;
+    name: string;
+    tickets: CheckoutTicket[];
+    token?: string;
+    acceptedPolicyVersion?: string;
+    requireFreshIntent?: boolean;
+  },
   coordinator: CheckoutCoordinator,
 ): Promise<{ orderId: string; clientSecret: string }> {
   return coordinator.run(async (shared) => {
@@ -75,42 +149,38 @@ export async function prepareCheckout(
     let clientSecret = store.getItem("osmi_client_secret") || "";
     let checkoutProof = store.getItem("osmi_checkout_proof") || "";
     let attemptId = store.getItem("osmi_checkout_attempt_id") || "";
-    let sharedAttempt: { id: string; email: string; name: string; cart: string; recoveryKey: string; policyVersion?: string } | null;
-    try {
-      sharedAttempt = JSON.parse(shared.getItem(sharedAttemptKey) || "null");
-    } catch {
-      throw new PendingOrderConflict();
-    }
+    const marker = readMarker(await shared.getItem(sharedAttemptKey));
+    const buyerSession = await checkoutSessionIdentity(input.token);
+    let sharedAttempt = marker;
     if (sharedAttempt) {
-      if (!sharedAttempt.recoveryKey || sharedAttempt.id !== attemptId || sharedAttempt.email !== email ||
-          sharedAttempt.name !== name || sharedAttempt.cart !== cart || !checkoutProof ||
-          (sharedAttempt.policyVersion || "") !== policyVersion) {
+      if (sharedAttempt.id !== attemptId || !checkoutProof ||
+          store.getItem("osmi_order_email") !== email || store.getItem("osmi_order_name") !== name ||
+          store.getItem("osmi_order_cart") !== cart || (store.getItem(checkoutPolicyKey) || "") !== policyVersion ||
+          store.getItem(checkoutSessionKey) !== buyerSession) {
         throw new PendingOrderConflict();
       }
     } else if (orderId || attemptId) {
-      // A completed checkout in another tab may have cleared the marker.
-      // Never silently resurrect an old payment from cloned sessionStorage.
+      // A completed checkout in another tab may have cleared this lock.
       throw new PendingOrderConflict();
     } else {
       attemptId = crypto.randomUUID();
       checkoutProof = newCheckoutProof();
-      const recoveryKey = newCheckoutProof();
+      sharedAttempt = { id: attemptId, recoveryKey: newCheckoutProof() };
       store.setItem("osmi_checkout_attempt_id", attemptId);
       store.setItem("osmi_checkout_proof", checkoutProof);
-      // This distinct limited capability can release a terminal browser lock;
-      // it cannot reveal an order, client secret, ticket or checkout proof.
-      shared.setItem(sharedAttemptKey, JSON.stringify({ id: attemptId, email, name, cart, recoveryKey, policyVersion }));
-      sharedAttempt = { id: attemptId, email, name, cart, recoveryKey, policyVersion };
+      store.setItem("osmi_order_email", email);
+      store.setItem("osmi_order_name", name);
+      store.setItem("osmi_order_cart", cart);
+      store.setItem(checkoutPolicyKey, policyVersion);
+      store.setItem(checkoutSessionKey, buyerSession);
+      // This terminal-state recovery marker cannot reveal the order or the QR.
+      await shared.setItem(sharedAttemptKey, JSON.stringify(sharedAttempt));
     }
 
+
     if (orderId) {
-      if ((store.getItem(checkoutPolicyKey) || "") !== policyVersion || store.getItem("osmi_order_email") !== email ||
-          store.getItem("osmi_order_name") !== name ||
-          store.getItem("osmi_order_cart") !== cart) {
-        throw new PendingOrderConflict();
-      }
-      if (!checkoutProof) throw new PendingOrderConflict();
-      if (clientSecret) return { orderId, clientSecret };
+      // A private checkout must revalidate admission even for an existing intent.
+      if (clientSecret && !input.requireFreshIntent) return { orderId, clientSecret };
     } else {
       const order = await api.post<{ public_id?: string; publicId?: string; id?: string; checkout_proof?: string; checkoutProof?: string }>(
         "/v1/orders",
@@ -128,11 +198,7 @@ export async function prepareCheckout(
       orderId = order.public_id || order.publicId || order.id || "";
       const returnedProof = order.checkout_proof || order.checkoutProof || "";
       if (!orderId || returnedProof !== checkoutProof) throw new Error("Order creation returned a mismatched checkout proof");
-      // Persist before requesting Stripe: a failed intent request can resume this order.
-      store.setItem("osmi_order_email", email);
-      store.setItem("osmi_order_name", name);
-      store.setItem("osmi_order_cart", cart);
-      if (policyVersion) store.setItem(checkoutPolicyKey, policyVersion);
+      // Persist the order before requesting Stripe so a retry can resume it.
       store.setItem("osmi_order_id", orderId);
       store.setItem("osmi_checkout_proof", checkoutProof);
     }
@@ -154,7 +220,7 @@ export async function reviewAbandonedCheckout(
 ): Promise<"ready" | "blocked"> {
   return coordinator.run(async (shared) => {
     let attempt: { id?: string; recoveryKey?: string } | null;
-    try { attempt = JSON.parse(shared.getItem(sharedAttemptKey) || "null"); }
+    try { attempt = readMarker(await shared.getItem(sharedAttemptKey)); }
     catch { return "blocked"; }
     if (!attempt?.id || !attempt.recoveryKey) return "blocked";
     const result = await api.post<{ safe_to_start_new?: boolean; safeToStartNew?: boolean }>(
@@ -164,12 +230,12 @@ export async function reviewAbandonedCheckout(
     if (!(result.safe_to_start_new || result.safeToStartNew)) return "blocked";
     // A second tab can clear the marker only after Server attests safety.
     let current: { id?: string } | null;
-    try { current = JSON.parse(shared.getItem(sharedAttemptKey) || "null"); }
+    try { current = readMarker(await shared.getItem(sharedAttemptKey)); }
     catch { return "blocked"; }
     if (current?.id !== attempt.id) return "blocked";
-    shared.removeItem(sharedAttemptKey);
+    await shared.removeItem(sharedAttemptKey);
     for (const key of ["osmi_checkout_attempt_id", "osmi_checkout_proof", "osmi_order_id",
-      "osmi_client_secret", "osmi_payment_intent_id", "osmi_order_email", "osmi_order_name", "osmi_order_cart", checkoutPolicyKey]) {
+      "osmi_client_secret", "osmi_payment_intent_id", "osmi_order_email", "osmi_order_name", "osmi_order_cart", checkoutPolicyKey, checkoutSessionKey]) {
       store.removeItem(key);
     }
     return "ready";

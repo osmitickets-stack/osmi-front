@@ -1,0 +1,9 @@
+.main { flex:1; display:grid; place-items:center; width:100%; padding:clamp(1rem,5vw,4rem); }
+.card { width:min(100%,36rem); display:grid; justify-items:center; gap:1rem; padding:clamp(1.2rem,5vw,3.4rem); text-align:center; border:1px solid #e7bdff2e; border-radius:1.65rem; background:radial-gradient(ellipse at 50% 0,#59276883,transparent 68%),#160e23; }
+.mark { width:3.45rem; aspect-ratio:1; display:grid; place-items:center; border-radius:1.1rem; border:1px solid #ff88e55c; background:#ff88e520; color:#ffb4ef; }
+.card h1 { color:#fff; font-size:clamp(1.85rem,5.5vw,2.7rem); line-height:1.12; font-weight:850; letter-spacing:-.047em; text-wrap:balance; overflow-wrap:anywhere; }
+.message { max-width:43ch; color:#d9cce5; line-height:1.65; }
+.actions { display:flex; flex-wrap:wrap; justify-content:center; gap:.7rem; margin-top:.25rem; }
+.actions :is(a,button) { display:inline-grid; place-items:center; min-height:2.8rem; padding:.65rem 1rem; border:1px solid #e7bdff46; border-radius:.85rem; color:#fff; font-size:.88rem; font-weight:750; }
+.actions :is(a,button):first-child { color:#180823; background:linear-gradient(115deg,#ff95e7,#d29bff); }
+.actions :is(a,button):hover { border-color:#ff95e7; }

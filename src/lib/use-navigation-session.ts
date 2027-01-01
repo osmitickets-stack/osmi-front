@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError, api } from "./api";
 import { clearSession, onSessionChange, sessionToken } from "./browser-session";
 import { readCurrentAccount } from "./current-account";
@@ -12,7 +12,7 @@ type Session =
   | { kind: "unavailable"; token: string }
   | { kind: "authenticated"; token: string; account: Account | null };
 
-export const NavigationSessionContext = createContext<Session>({ kind: "checking" });
+
 
 async function readNavigationAccount(token: string, signal: AbortSignal) {
   try {

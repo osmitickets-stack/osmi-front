@@ -8,7 +8,7 @@ export function CatalogSearch({ query = "", category }: { query?: string; catego
       <Search size={18} aria-hidden="true" className="shrink-0 text-[#cabbda]" />
       {category && <input type="hidden" name="category" value={category} />}
       <input type="search" name="search" aria-label="Buscar eventos, artistas o lugares"
-        defaultValue={query} maxLength={120} placeholder="Eventos, artistas o lugares"
+        defaultValue={query} maxLength={120} placeholder="Busca un evento"
         className={styles.input+" min-h-11 min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-[#b6a9c4]"} />
       <button type="submit" className={styles.button+" min-h-11 shrink-0 rounded-xl bg-primary text-sm font-bold text-[#16051a] hover:bg-[#ff8be9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"}>
         Buscar

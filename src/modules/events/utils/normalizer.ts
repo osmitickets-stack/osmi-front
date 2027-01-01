@@ -59,7 +59,7 @@ export function normalizeEvent(event: RawEvent): NormalizedEvent {
     name: event.name || "Evento sin nombre",
     description: event.description || "",
     location: location,
-    start_date: event.start_date || event.startDate || new Date().toISOString(),
+    start_date: event.start_date || event.startDate || "",
     image_url: event.imageUrl || event.image_url || event.coverImageUrl || event.cover_image_url || "",
     min_price: event.min_price || event.minPrice || 0,
     latitude: event.latitude,

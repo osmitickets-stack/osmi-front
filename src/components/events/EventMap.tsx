@@ -3,6 +3,8 @@
 import { MapContainer, TileLayer, Marker, Popup } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
+import { ArrowUpRight } from "lucide-react";
+import styles from "./event-experience.module.css";
 
 const markerIcon = L.divIcon({
   className: "osmi-map-marker",
@@ -18,44 +20,33 @@ interface EventMapProps {
 }
 
 export default function EventMap({ location, latitude, longitude }: EventMapProps) {
-  const searchableLocation = location && location !== "Próximamente" && location !== "Ubicación";
-  const hasCoordinates =
-    typeof latitude === "number" && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 &&
-    typeof longitude === "number" && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
+  const position: [number, number] | undefined =
+    typeof latitude === "number" && Number.isFinite(latitude) && Math.abs(latitude) <= 90 &&
+    typeof longitude === "number" && Number.isFinite(longitude) && Math.abs(longitude) <= 180 &&
+    (latitude !== 0 || longitude !== 0) ? [latitude, longitude] : undefined;
 
-  if (!hasCoordinates) {
-    return (
-      <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-5 text-center">
-        <p className="font-semibold text-foreground">Mapa pendiente de ubicación exacta</p>
-        <p className="max-w-sm text-sm text-muted">{searchableLocation ? location : "El organizador aún no ha publicado las coordenadas del recinto."}</p>
-        {searchableLocation && (
-          <a className="text-sm font-semibold text-accent underline-offset-4 hover:underline" href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(location)}`} target="_blank" rel="noopener noreferrer">
-            Buscar esta ubicación en OpenStreetMap
-          </a>
-        )}
-      </div>
-    );
+  const osm = new URL("https://www.openstreetmap.org/");
+  if (position) {
+    osm.searchParams.set("mlat", String(position[0]));
+    osm.searchParams.set("mlon", String(position[1]));
+    osm.hash = `map=16/${position[0]}/${position[1]}`;
+  } else if (location) {
+    osm.pathname = "/search";
+    osm.searchParams.set("query", location);
   }
 
-  const position: [number, number] = [latitude!, longitude!];
-
-  return (
-    <div className="w-full h-64 rounded-2xl overflow-hidden border border-white/[0.06]">
-      <MapContainer
-        center={position}
-        zoom={13}
-        scrollWheelZoom={false}
-        className="w-full h-full"
-        style={{ background: "#0b0618" }}
-      >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-        />
-        <Marker position={position} icon={markerIcon}>
-          <Popup>{location}</Popup>
-        </Marker>
-      </MapContainer>
-    </div>
-  );
+  return <div className={styles.location}>
+    {position ? (
+      <div className={styles.map} role="region" aria-label="Mapa del recinto">
+        <MapContainer key={position.join(",")} center={position} zoom={15} scrollWheelZoom={false} className={styles.mapCanvas}>
+          <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
+            url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" />
+          <Marker position={position} icon={markerIcon} title={location || "Lugar del evento"}><Popup>{location || "Lugar del evento"}</Popup></Marker>
+        </MapContainer>
+      </div>
+    ) : <p className={styles.muted}>El organizador todavía no ha publicado un punto exacto en el mapa.</p>}
+    {(position || location) && <a href={osm.href} target="_blank" rel="noopener noreferrer" className={styles.back}>
+      {position ? "Abrir ubicación en el mapa" : "Buscar el recinto en el mapa"} <ArrowUpRight size={17} aria-hidden="true" />
+    </a>}
+  </div>;
 }

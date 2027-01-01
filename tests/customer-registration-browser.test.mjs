@@ -302,10 +302,10 @@ test("registration, private paid tickets, recoverable failures and session expir
       }
     }
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
-    await page.eval("document.querySelector('button[aria-controls=portada-menu]').click()");
-    await until(page, "document.querySelector('button[aria-controls=portada-menu]').getAttribute('aria-expanded') === 'true'");
+    await page.eval("document.querySelector('button[aria-controls=mobile-navigation]').click()");
+    await until(page, "document.querySelector('button[aria-controls=mobile-navigation]').getAttribute('aria-expanded') === 'true'");
     await page.eval("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
-    await until(page, "document.querySelector('button[aria-controls=portada-menu]').getAttribute('aria-expanded') === 'false'");
+    await until(page, "document.querySelector('button[aria-controls=mobile-navigation]').getAttribute('aria-expanded') === 'false'");
     await page.eval("document.querySelector('button[aria-label=\"Destacado siguiente\"]').click()");
     await until(page, "document.querySelector('#inicio h1')?.textContent.includes('novedades')");
     await page.eval("document.querySelector('button[aria-label=\"Destacado anterior\"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))");

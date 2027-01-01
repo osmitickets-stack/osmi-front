@@ -65,9 +65,9 @@ export default function RootLayout({
   return (
     <html lang="es" className="dark">
       <body className="antialiased">
-        <main className="min-h-screen relative flex flex-col">
+        <div className="min-h-screen relative flex flex-col">
           {children}
-        </main>
+        </div>
       </body>
     </html>
   );

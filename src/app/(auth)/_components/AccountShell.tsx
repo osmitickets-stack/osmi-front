@@ -1,5 +1,6 @@
-import Link from "next/link";
-import { ArrowLeft, ArrowRight, Eye, EyeOff, type LucideIcon } from "lucide-react";
+import { Navbar } from "@/components/navigation/Navbar";
+import { Footer } from "@/components/navigation/Footer";
+import { ArrowRight, Eye, EyeOff, type LucideIcon } from "lucide-react";
 import { useState, type ComponentPropsWithRef, type ReactNode } from "react";
 import styles from "./account.module.css";
 
@@ -31,13 +32,7 @@ export function AccountShell({
 }) {
   return (
     <div className={styles.scene} data-claimed={claimed} data-ticket-action={Boolean(onTake)}>
-      <header className={styles.header}>
-        <Link href="/" aria-label="OSMI, inicio" className={styles.brand}>
-          <span className={styles.brandMark} aria-hidden="true" />
-          <span>OSMI</span>
-        </Link>
-        <Link href="/" className={styles.back}><ArrowLeft size={16} aria-hidden="true" /> Volver al inicio</Link>
-      </header>
+      <Navbar compact />
       <main className={styles.main}>
         <div className={styles.ticketArea}>
           {onTake ? (
@@ -53,14 +48,7 @@ export function AccountShell({
           {children}
         </section>
       </main>
-      <footer className={styles.footer}>
-        <span>OSMI</span>
-        <nav aria-label="Ayuda y documentos">
-          <Link href="/ayuda">Ayuda</Link>
-          <a href="/docs/privacidad.pdf">Privacidad</a>
-          <a href="/docs/terminos.pdf">Términos</a>
-        </nav>
-      </footer>
+      <Footer />
     </div>
   );
 }

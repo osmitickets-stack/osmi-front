@@ -69,15 +69,19 @@ export default async function HomePage() {
 
         <section id="noticias" className={styles.section} aria-labelledby="news-title">
           <div className={styles.sectionHead}><h2 id="news-title">Noticias y novedades</h2></div>
-          <div className={styles.empty}><p>Aún no hay noticias publicadas.</p></div>
+          <div className={styles.panel}>
+            <h3>Sigue lo que está pasando en OSMI</h3>
+            <p>Descubre a los artistas y eventos que ya tienen un lugar en la cartelera.</p>
+            <Link href="/events" className={styles.secondary}>Ver la cartelera <ArrowRight size={16} aria-hidden="true" /></Link>
+          </div>
         </section>
 
         <div className={styles.pair}>
           <section id="ofertas" className={styles.panel} aria-labelledby="offers-title">
             <BadgePercent size={27} aria-hidden="true" />
             <h2 id="offers-title">Promociones y preventas</h2>
-            <p>No hay promociones vigentes.</p>
-            <Link href="/events" className={styles.secondary}>Ver cartelera <ArrowRight size={16} aria-hidden="true" /></Link>
+            <p>¿Estás preparando tu primer evento? Conoce las opciones de boletaje y consulta las condiciones con OSMI.</p>
+            <Link href="/para-organizadores" className={styles.secondary}>Conocer opciones <ArrowRight size={16} aria-hidden="true" /></Link>
           </section>
           <section id="favoritos" className={styles.panel} aria-labelledby="favorites-title">
             <Heart size={27} aria-hidden="true" />
@@ -103,7 +107,7 @@ export default async function HomePage() {
             <Gamepad2 size={27} aria-hidden="true" />
             <h2 id="games-title">Minijuegos OSMI</h2>
             <p>Próximamente encontrarás nuevas experiencias para la comunidad.</p>
-            <a href="#noticias" className={styles.secondary}>Ver novedades <ArrowRight size={16} aria-hidden="true" /></a>
+            <Link href="/minijuegos" className={styles.secondary}>Ir a Minijuegos <ArrowRight size={16} aria-hidden="true" /></Link>
           </section>
           <section id="organizadores" className={styles.panel} aria-labelledby="organizers-title">
             <BriefcaseBusiness size={27} aria-hidden="true" />
