@@ -2,7 +2,7 @@
 // Categorías centralizadas
 
 export const CATEGORIES = [
-  { slug: "conciertos", label: "Conciertos", icon: "Music", color: "text-primary" },
+  { slug: "conciertos", label: "Música", icon: "Music", color: "text-primary" },
   { slug: "deportes", label: "Deportes", icon: "Trophy", color: "text-accent" },
   { slug: "teatro", label: "Teatro", icon: "Theater", color: "text-secondary" },
   { slug: "festivales", label: "Festivales", icon: "PartyPopper", color: "text-warning" },

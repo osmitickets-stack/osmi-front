@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -34,7 +34,7 @@ async function cdp(target) {
           if (message.id !== id) return;
           socket.removeEventListener("message", handler);
           if (message.error || message.result?.exceptionDetails) fail(new Error(JSON.stringify(message.error ?? message.result.exceptionDetails)));
-          else done(message.result?.result?.value);
+          else done(method === "Runtime.evaluate" ? message.result?.result?.value : message.result);
         };
         socket.addEventListener("message", handler);
       });
@@ -53,7 +53,7 @@ async function until(page, expression) {
   throw new Error(`browser condition was not met: ${expression}`);
 }
 
-test("registration, private paid tickets, recoverable failures and session expiry in Edge", { timeout: 180_000 }, async (t) => {
+test("registration, private paid tickets, recoverable failures and session expiry in Edge", { timeout: 240_000 }, async (t) => {
   if (process.platform !== "win32") return t.skip("Windows Edge test");
   let starts = 0, confirms = 0, logins = 0, logouts = 0;
   let issuedToken = "";
@@ -74,6 +74,18 @@ test("registration, private paid tickets, recoverable failures and session expir
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Type", "application/json");
     if (req.method === "OPTIONS") { res.statusCode = 204; res.end(); return; }
+    if (req.method === "GET" && path === "/v1/events") {
+      res.end(JSON.stringify({ events: [{
+        publicId: "44444444-4444-4444-8444-444444444444",
+        name: "Sesión con Desfragmentado",
+        category: "",
+        tags: ["musica", "grabacion"],
+        description: "Una colaboración de producción musical.",
+        location: "Estudio de prueba",
+        startDate: "2027-01-09T01:00:00Z",
+        status: "published",
+      }] })); return;
+    }
     if (req.method === "POST" && req.url === "/v1/users") {
       starts++; res.end('{"status":"verification_required"}'); return;
     }
@@ -274,7 +286,43 @@ test("registration, private paid tickets, recoverable failures and session expir
       throw new Error("Logout did not reach home: " + await page.eval("location.pathname + location.search") + ", logout calls: " + logouts, { cause: error });
     }
     assert.equal(logouts, 1);
-    await until(page, "!!document.querySelector('#inicio a[href=\"/login\"]')");
+    await until(page, "!!document.querySelector('header a[aria-label=\"Iniciar sesión\"]')");
+    const captures = process.env.OSMI_PORTADA_CAPTURAS;
+    if (captures) await mkdir(captures, { recursive: true });
+    await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    for (const width of [320, 360, 390, 768, 1024, 1440, 1920]) {
+      const height = width <= 390 ? 844 : 960;
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+      await until(page, "innerWidth === " + width);
+      assert.equal(await page.eval("document.documentElement.scrollWidth <= innerWidth"), true, "home overflow at " + width);
+      assert.equal(await page.eval("[...document.querySelectorAll('header form input, header form button')].every(item=>{const r=item.getBoundingClientRect();return r.width>0&&r.left>=0&&r.right<=innerWidth})"), true);
+      if (captures && [390, 768, 1440].includes(width)) {
+        const image = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+        await writeFile(join(captures, "portada-" + width + ".png"), Buffer.from(image.data, "base64"));
+      }
+    }
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false });
+    await page.eval("document.querySelector('button[aria-controls=portada-menu]').click()");
+    await until(page, "document.querySelector('button[aria-controls=portada-menu]').getAttribute('aria-expanded') === 'true'");
+    await page.eval("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+    await until(page, "document.querySelector('button[aria-controls=portada-menu]').getAttribute('aria-expanded') === 'false'");
+    await page.eval("document.querySelector('button[aria-label=\"Destacado siguiente\"]').click()");
+    await until(page, "document.querySelector('#inicio h1')?.textContent.includes('novedades')");
+    await page.eval("document.querySelector('button[aria-label=\"Destacado anterior\"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))");
+    await until(page, "document.querySelector('#inicio h1')?.textContent.includes('momentos')");
+    assert.equal(await page.eval("!!document.querySelector('button[aria-label=\"Pausar carrusel\"]')"), false);
+    assert.equal(await page.eval("document.querySelector('[aria-label=\"Cuenta regresiva del evento exclusivo\"]').textContent.includes('Fecha por confirmar')"), true);
+    await page.eval("document.querySelector('header input[name=search]').focus()");
+    await page.send("Input.insertText", { text: "sesion estudio" });
+    await page.eval("document.querySelector('header form[role=search]').requestSubmit()");
+    await until(page, "location.pathname === '/events' && new URLSearchParams(location.search).get('search') === 'sesion estudio' && document.querySelector('main')?.innerText.includes('Sesión con Desfragmentado')");
+    await page.eval("[...document.querySelectorAll('#categorias a')].find(item => item.textContent.trim()==='Música').click()");
+    await until(page, "new URLSearchParams(location.search).get('category') === 'conciertos' && document.querySelector('main')?.innerText.includes('Sesión con Desfragmentado')");
+    await page.eval("document.querySelector('main a[aria-label=\"Quitar búsqueda\"]').click()");
+    await until(page, "!new URLSearchParams(location.search).has('search') && new URLSearchParams(location.search).get('category') === 'conciertos'");
+    await page.eval("[...document.querySelectorAll('#categorias a')].find(item => item.textContent.trim()==='Todos').click()");
+    await until(page, "!new URLSearchParams(location.search).has('category') && document.querySelector('main')?.innerText.includes('Sesión con Desfragmentado')");
+    await page.send("Emulation.clearDeviceMetricsOverride");
     await until(companion, "location.pathname === '/login' && !document.cookie.includes('token=')");
     profileUnavailable = true;
     await page.send("Page.navigate", { url: `http://127.0.0.1:${frontPort}/login` });
@@ -294,8 +342,8 @@ test("registration, private paid tickets, recoverable failures and session expir
     assert.equal(await page.eval("!!document.querySelector('#mobile-navigation a[href=\"/register\"],#mobile-navigation a[href=\"/login\"]')"), false);
     await page.send("Emulation.clearDeviceMetricsOverride");
     await page.send("Page.navigate", { url: "http://127.0.0.1:" + frontPort + "/" });
-    await until(page, "!![...document.querySelectorAll('aside a[href=\"/dashboard\"]')].find(link => link.textContent.includes('Mis boletos y perfil'))");
-    assert.equal(await page.eval("!!document.querySelector('#inicio a[href=\"/login\"]')"), false);
+    await until(page, "!!document.querySelector('header a[aria-label=\"Abrir mi cuenta\"][href=\"/dashboard\"]')");
+    assert.equal(await page.eval("!!document.querySelector('header a[href=\"/login\"]')"), false);
     await page.send("Page.navigate", { url: "http://127.0.0.1:" + frontPort + "/dashboard" });
     await until(page, "location.pathname === '/dashboard' && document.body.innerText.includes('No tienes boletos')");
 
