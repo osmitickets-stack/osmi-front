@@ -10,7 +10,7 @@
 .eyebrow { display:flex; align-items:center; gap:.5rem; color:#ffb0eb; font-size:.81rem; font-weight:750; }
 .hero h1 { font-size:clamp(2.1rem,4vw,3.5rem); font-weight:875; letter-spacing:-.065em; line-height:1.02; text-wrap:balance; overflow-wrap:anywhere; }
 .intro { max-inline-size:45ch; color:#e4d7ed; line-height:1.55; overflow-wrap:anywhere; }
-.art { position:relative; grid-row:1; aspect-ratio:16 / 10; min-width:0; background:#0d0a17; }
+.art { position:relative; aspect-ratio:16 / 10; min-width:0; background:#0d0a17; }
 .art img { object-fit:contain; }
 .facts { display:grid; gap:.72rem; color:#f7effb; }
 .facts li { display:flex; align-items:flex-start; gap:.65rem; }
@@ -18,12 +18,12 @@
 .facts li div { display:grid; gap:.09rem; }
 .facts span,.micro { color:#cbbdd8; font-size:.82rem; }
 .facts strong { font-weight:700; line-height:1.35; overflow-wrap:anywhere; }
-.details { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); grid-template-areas:"story tickets"; align-items:start; gap:clamp(1rem,3vw,2rem); margin-top:clamp(1rem,3vw,2rem); }
+.details { display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:clamp(1rem,3vw,2rem); margin-top:clamp(1rem,3vw,2rem); }
 .details h2 { font-size:clamp(1.45rem,3vw,2rem); font-weight:810; letter-spacing:-.04em; line-height:1.18; }
 .select,.panel { display:grid; gap:1rem; min-width:0; padding:clamp(1rem,3vw,1.85rem); border:1px solid #e7bdff29; border-radius:1.25rem; background:#151022; }
-.select { grid-area:tickets; scroll-margin-top:clamp(8.5rem,13vw,10rem); }
+.select { scroll-margin-top:clamp(8.5rem,13vw,10rem); }
 .select > div > .muted { margin-top:.4rem; }
-.story { grid-area:story; display:grid; min-width:0; gap:1.05rem; }
+.booking { display:grid; min-width:0; gap:1.05rem; }
 .description,.muted { color:#d4c6de; line-height:1.7; }
 .description { white-space:pre-wrap; overflow-wrap:anywhere; }
 .location { display:grid; gap:.8rem; }
@@ -53,11 +53,10 @@
 .empty { display:grid; gap:.55rem; padding:1rem; border:1px solid #e7bdff30; border-radius:.85rem; color:#e4d7ed; }
 .issue { color:#ffafb8; font-size:.92rem; }
 @media (min-width:51.25rem) {
-  .hero[data-cover="true"] { grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); }
-  .art { grid-column:2; min-height:20rem; }
-}
-@media (max-width:51.249rem) {
-  .details { grid-template-columns:minmax(0,1fr); grid-template-areas:"tickets" "story"; }
+  .hero[data-cover="true"] { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); }
+  .art { min-height:20rem; aspect-ratio:auto; }
+  .details[data-description="true"] { grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); }
+  .details[data-description="true"] .booking { grid-column:2; grid-row:1; }
 }
 @media (max-width:24rem) { .ticket { grid-template-columns:minmax(0,1fr); } .quantity,.add { justify-self:start; } }
 

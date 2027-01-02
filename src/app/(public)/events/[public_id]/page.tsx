@@ -66,6 +66,11 @@ export default async function EventPage({ params }: { params: Promise<{ public_i
         <Link href="/events" className={styles.back}><ArrowLeft size={17} aria-hidden="true" /> Volver a eventos</Link>
 
         <section className={styles.hero} data-cover={Boolean(event.image_url)} aria-labelledby="event-title">
+          {event.image_url && (
+            <figure className={styles.art}>
+              <Image src={event.image_url} alt={`Cartel de ${event.name}`} fill preload sizes="(max-width: 820px) 100vw, (max-width: 1312px) 55vw, 690px" />
+            </figure>
+          )}
           <div className={styles.heroCopy}>
             <p className={styles.eyebrow}><Ticket size={16} aria-hidden="true" /> En cartelera</p>
             <h1 id="event-title">{event.name}</h1>
@@ -77,37 +82,34 @@ export default async function EventPage({ params }: { params: Promise<{ public_i
             </ul>
             <a className={styles.primary} href="#seleccion-boletos">Ver boletos <ArrowDown size={17} aria-hidden="true" /></a>
           </div>
-          {event.image_url && (
-            <figure className={styles.art}>
-              <Image src={event.image_url} alt={`Cartel de ${event.name}`} fill preload sizes="(max-width: 820px) 100vw, (max-width: 1312px) 55vw, 690px" />
-            </figure>
-          )}
         </section>
 
-        <div className={styles.details}>
-          <section id="seleccion-boletos" className={styles.select} aria-labelledby="event-tickets-title">
-            <div>
-              <h2 id="event-tickets-title">Elige tus boletos</h2>
-              <p className={styles.muted}>Consulta los tipos y selecciona la cantidad que necesitas.</p>
-            </div>
-            {availability && !availability.ok ? (
-              <PublicReadNotice issue={availability.issue} subject="la disponibilidad de boletos" />
-            ) : (
-              <BuyTicketCard eventId={event.public_id} eventName={event.name} formattedDate={formattedDate} formattedTime={formattedTime}
-                location={venue} ticketTypes={availability?.data ?? []} soldOut={event.soldOut} />
-            )}
-          </section>
-
-          <div className={styles.story}>
-            {event.description && <section className={styles.panel} aria-labelledby="event-description-title">
-              <h2 id="event-description-title">Sobre el evento</h2>
-              <EventDescription text={event.description} />
-            </section>}
+        <div className={styles.details} data-description={Boolean(event.description)}>
+          <div className={styles.booking}>
+            <section id="seleccion-boletos" className={styles.select} aria-labelledby="event-tickets-title">
+              <div>
+                <h2 id="event-tickets-title">Elige tus boletos</h2>
+                <p className={styles.muted}>Consulta los tipos y selecciona la cantidad que necesitas.</p>
+              </div>
+              {availability && !availability.ok ? (
+                <PublicReadNotice issue={availability.issue} subject="la disponibilidad de boletos" />
+              ) : (
+                <BuyTicketCard eventId={event.public_id} eventName={event.name} formattedDate={formattedDate} formattedTime={formattedTime}
+                  location={venue} ticketTypes={availability?.data ?? []} soldOut={event.soldOut} />
+              )}
+            </section>
             <section className={styles.panel} aria-labelledby="event-map-title">
               <h2 id="event-map-title">Cómo llegar</h2>
               <EventMap venue={venue} address={event.venueAddress} latitude={event.latitude} longitude={event.longitude} />
             </section>
           </div>
+
+          {event.description && (
+            <section className={styles.panel} aria-labelledby="event-description-title">
+              <h2 id="event-description-title">Sobre el evento</h2>
+              <EventDescription text={event.description} />
+            </section>
+          )}
         </div>
       </main>
       <Footer />

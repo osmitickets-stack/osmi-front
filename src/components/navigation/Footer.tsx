@@ -10,11 +10,10 @@ export function Footer() {
           <Link href="/" aria-label="Volver al inicio de OSMI">
             <span><Star size={18} fill="currentColor" aria-hidden="true" /></span> OSMI
           </Link>
-          <p>Experiencias para recordar.</p>
+          <p>Experiencias inolvidables</p>
         </div>
         <div className={styles.legal}>
           <p>© {new Date().getFullYear()} OSMI. Todos los derechos reservados.</p>
-          <p>Hecho para vivir experiencias.</p>
         </div>
       </div>
     </footer>
