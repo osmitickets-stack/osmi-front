@@ -5,6 +5,9 @@ import { create } from "zustand";
 export interface CartTicket {
   eventId: string;
   eventName: string;
+  eventDate?: string;
+  eventTime?: string;
+  eventLocation?: string;
 
   ticketTypeId: string;
   ticketTypeName: string;

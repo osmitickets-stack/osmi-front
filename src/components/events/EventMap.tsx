@@ -1,61 +1,61 @@
-"use client";
-
-import { MapContainer, TileLayer, Marker, Popup } from "react-leaflet";
-import "leaflet/dist/leaflet.css";
-import L from "leaflet";
-
-const markerIcon = L.divIcon({
-  className: "osmi-map-marker",
-  html: '<span aria-hidden="true"></span>',
-  iconSize: [28, 28],
-  iconAnchor: [14, 14],
-});
+import { ArrowUpRight } from "lucide-react";
+import styles from "./event-experience.module.css";
 
 interface EventMapProps {
-  location: string;
+  venue: string;
+  address: string;
   latitude?: number;
   longitude?: number;
 }
 
-export default function EventMap({ location, latitude, longitude }: EventMapProps) {
-  const searchableLocation = location && location !== "Próximamente" && location !== "Ubicación";
-  const hasCoordinates =
-    typeof latitude === "number" && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 &&
-    typeof longitude === "number" && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
+function embedUrl(latitude?: number, longitude?: number) {
+  if (
+    typeof latitude !== "number" || !Number.isFinite(latitude) || Math.abs(latitude) >= 85 ||
+    typeof longitude !== "number" || !Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
+    (latitude === 0 && longitude === 0)
+  ) return;
 
-  if (!hasCoordinates) {
-    return (
-      <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-5 text-center">
-        <p className="font-semibold text-foreground">Mapa pendiente de ubicación exacta</p>
-        <p className="max-w-sm text-sm text-muted">{searchableLocation ? location : "El organizador aún no ha publicado las coordenadas del recinto."}</p>
-        {searchableLocation && (
-          <a className="text-sm font-semibold text-accent underline-offset-4 hover:underline" href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(location)}`} target="_blank" rel="noopener noreferrer">
-            Buscar esta ubicación en OpenStreetMap
+  const margin = 0.006;
+  const bounds = [
+    Math.max(-180, longitude - margin), latitude - margin,
+    Math.min(180, longitude + margin), latitude + margin,
+  ];
+  const url = new URL("https://www.openstreetmap.org/export/embed.html");
+  url.searchParams.set("bbox", bounds.join(","));
+  url.searchParams.set("layer", "mapnik");
+  url.searchParams.set("marker", [latitude, longitude].join(","));
+  return url.href;
+}
+
+export default function EventMap({ venue, address, latitude, longitude }: EventMapProps) {
+  const map = embedUrl(latitude, longitude);
+  const directions = new URL("https://www.google.com/maps/dir/");
+  directions.searchParams.set("api", "1");
+  directions.searchParams.set("destination", map ? [latitude, longitude].join(",") : [venue, address].filter(Boolean).join(", "));
+
+  return (
+    <div className={styles.location}>
+      <div className={styles.address}>
+        {venue && <strong>{venue}</strong>}
+        {address && address !== venue && <p className={styles.muted}>{address}</p>}
+        {!venue && !address && !map && <p className={styles.muted}>Lugar por confirmar.</p>}
+        {(map || venue || address) && (
+          <a href={directions.href} target="_blank" rel="noopener noreferrer" className={styles.back}>
+            Indicaciones en Google Maps <ArrowUpRight size={17} aria-hidden="true" />
           </a>
         )}
       </div>
-    );
-  }
-
-  const position: [number, number] = [latitude!, longitude!];
-
-  return (
-    <div className="w-full h-64 rounded-2xl overflow-hidden border border-white/[0.06]">
-      <MapContainer
-        center={position}
-        zoom={13}
-        scrollWheelZoom={false}
-        className="w-full h-full"
-        style={{ background: "#0b0618" }}
-      >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-        />
-        <Marker position={position} icon={markerIcon}>
-          <Popup>{location}</Popup>
-        </Marker>
-      </MapContainer>
+      {map && (
+        <div className={styles.map}>
+          <iframe
+            src={map}
+            title={venue ? `Mapa de ${venue}` : "Mapa del recinto"}
+            loading="lazy"
+            referrerPolicy="strict-origin-when-cross-origin"
+            className={styles.mapCanvas}
+          />
+        </div>
+      )}
     </div>
   );
 }

@@ -55,3 +55,15 @@ test("only a signed-in buyer can attempt a historical proofless confirmation", (
   // This helper grants no access. Server verifies the token, DB ownership and
   // payment/order pair; the integrated test covers those denials.
 });
+
+test("a session mismatch never attaches a local checkout proof to a confirmation", () => {
+  const data = new Map([
+    ["osmi_order_id", "order-1"],
+    ["osmi_payment_intent_id", "intent-1"],
+    ["osmi_checkout_proof", "private-local-proof"],
+  ]);
+  const store = { getItem: key => data.get(key) ?? null };
+  assert.equal(confirmationReference(store, null, null, false, false), null);
+  const authenticated = confirmationReference(store, null, null, true, false);
+  assert.equal(authenticated.checkoutProof, "");
+});
