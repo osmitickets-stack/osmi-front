@@ -59,6 +59,14 @@ export default function HelpPage() {
 
         </div>
 
+        <nav aria-label="Información de OSMI" className="mt-8 flex flex-wrap gap-x-5 gap-y-3 rounded-2xl border border-white/10 bg-white/[.03] p-5 text-sm text-muted">
+          <a className="underline underline-offset-4 hover:text-white" href="/docs/privacidad.pdf">Aviso de privacidad</a>
+          <a className="underline underline-offset-4 hover:text-white" href="/docs/terminos.pdf">Términos de compra</a>
+          <Link className="underline underline-offset-4 hover:text-white" href="/cookies">Cookies</Link>
+          <Link className="underline underline-offset-4 hover:text-white" href="/sobre-nosotros">Sobre OSMI</Link>
+          <Link className="underline underline-offset-4 hover:text-white" href="/prensa">Prensa</Link>
+        </nav>
+
         <aside className="mt-8 flex items-start gap-3 rounded-2xl border border-accent/20 bg-accent/5 p-5 text-sm text-muted">
           <ShieldCheck className="shrink-0 text-accent" size={20} aria-hidden="true" />
           <p>Una solicitud no cancela automáticamente la orden ni garantiza un reembolso.</p>

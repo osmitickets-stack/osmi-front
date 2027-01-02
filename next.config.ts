@@ -9,7 +9,7 @@ const nextConfig: NextConfig = {
       { key: "Referrer-Policy", value: "no-referrer" },
       { key: "Cache-Control", value: "no-store" },
     ];
-    return ["/success", "/recuperar-boletos"].map(source => ({ source, headers: privateHeaders }));
+    return ["/checkout", "/success", "/recuperar-boletos", "/dashboard"].map(source => ({ source, headers: privateHeaders }));
   },
   images: {
     remotePatterns: [

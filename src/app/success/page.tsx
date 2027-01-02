@@ -1,27 +1,17 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState, useSyncExternalStore } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import {
-  AlertCircle,
-  ArrowRight,
-  CheckCircle,
-  ChevronRight,
-  Gift,
-  Loader2,
-  Mail,
-  Shield,
-  Sparkles,
-  Ticket,
-} from "lucide-react";
-
+import { OsmiStatus } from "@/components/ui/OsmiStatus";
+import styles from "@/components/purchase/purchase.module.css";
+import { onSessionChange, sessionToken } from "@/lib/browser-session";
 import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 import { useCartStore } from "@/store/cart";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { confirmationReference, isCompletedPurchase, rememberCompletedPurchase } from "@/lib/purchase-confirmation";
-import { browserCheckoutCoordinator, clearCompletedCheckoutAttempt } from "@/lib/checkout-flow";
+import { browserCheckoutCoordinator, checkoutSessionIdentity, checkoutSessionKey, clearCompletedCheckoutAttempt } from "@/lib/checkout-flow";
 import { TicketRefundPanel } from "@/components/refunds/TicketRefundPanel";
 
 type ConfirmationItem = {
@@ -44,7 +34,7 @@ type OrderConfirmation = {
   items: ConfirmationItem[];
 };
 
-type ConfirmationState = "processing" | "completed" | "error";
+type ConfirmationState = "processing" | "pending" | "completed" | "failed" | "error";
 
 type RawConfirmationItem = {
   ticketTypeId?: string;
@@ -122,7 +112,8 @@ function formatMoney(amount: number, currency: string) {
 }
 
 function SuccessPageContent() {
-  const router = useRouter();
+  const token = useSyncExternalStore(onSessionChange, sessionToken, () => "");
+  const [confirmedSession, setConfirmedSession] = useState<string | null>(null);
   const searchParams = useSearchParams();
   const clearCart = useCartStore((state) => state.clearCart);
 
@@ -136,13 +127,22 @@ function SuccessPageContent() {
   const [refundCheckoutProof, setRefundCheckoutProof] = useState("");
 
   useEffect(() => {
+    const controller = new AbortController();
     let cancelled = false;
 
     async function confirmPurchase() {
-      const sessionToken = document.cookie.split("; ").find((entry) => entry.startsWith("token="))?.slice(6);
+      const identity = await checkoutSessionIdentity(token);
+      if (cancelled || token !== sessionToken()) return;
+      const requestedOrder = searchParams.get("order_id") || sessionStorage.getItem("osmi_order_id") ||
+        sessionStorage.getItem("osmi_completed_order_id");
+      const canUseProof = (requestedOrder === sessionStorage.getItem("osmi_order_id") &&
+        identity === sessionStorage.getItem(checkoutSessionKey)) ||
+        (requestedOrder === sessionStorage.getItem("osmi_completed_order_id") &&
+          identity === sessionStorage.getItem("osmi_completed_checkout_session"));
       const reference = confirmationReference(
-        sessionStorage, searchParams.get("order_id"), searchParams.get("payment_intent"), Boolean(sessionToken),
+        sessionStorage, searchParams.get("order_id"), searchParams.get("payment_intent"), Boolean(token), canUseProof,
       );
+      if (window.location.search) window.history.replaceState(window.history.state, "", window.location.pathname);
       if (!reference) {
         if (!cancelled) {
           setState("error");
@@ -156,9 +156,7 @@ function SuccessPageContent() {
       const { orderId, paymentIntentId, checkoutProof } = reference;
 
       sessionStorage.setItem("osmi_payment_intent_id", paymentIntentId);
-      // The Stripe return URL is a bearer-like checkout reference. Keep it out
-      // of browser history and referrers while this tab confirms the payment.
-      if (window.location.search) window.history.replaceState(window.history.state, "", window.location.pathname);
+
 
       const maxAttempts = 40;
       const delayMs = 750;
@@ -170,14 +168,15 @@ function SuccessPageContent() {
           const response = await api.post<RawConfirmation>(
             `/v1/orders/${encodeURIComponent(orderId)}/confirmation`,
             { payment_intent_id: paymentIntentId, checkout_proof: checkoutProof },
-            sessionToken
+            token || undefined, { cache: "no-store", signal: controller.signal },
           );
 
           const data = normalizeConfirmation(response);
+          if (data.orderId !== orderId) throw new Error("Unexpected order confirmation");
 
           if (isCompletedPurchase(data.orderStatus, data.paymentStatus)) {
-            if (cancelled) return;
-
+            if (cancelled || token !== sessionToken()) return;
+            setConfirmedSession(token);
             setConfirmation(data);
             setState("completed");
             setRefundCheckoutProof(checkoutProof);
@@ -185,6 +184,7 @@ function SuccessPageContent() {
             clearCart();
 
             rememberCompletedPurchase(sessionStorage, reference);
+            sessionStorage.setItem("osmi_completed_checkout_session", identity);
             try {
               await clearCompletedCheckoutAttempt(sessionStorage, browserCheckoutCoordinator());
             } catch {
@@ -192,6 +192,7 @@ function SuccessPageContent() {
               // never turn a completed purchase into a second checkout.
             }
 
+            sessionStorage.removeItem(checkoutSessionKey);
             sessionStorage.removeItem("osmi_order_id");
             sessionStorage.removeItem("osmi_client_secret");
             sessionStorage.removeItem("osmi_payment_intent_id");
@@ -203,8 +204,7 @@ function SuccessPageContent() {
             sessionStorage.removeItem("osmi_checkout_email");
             sessionStorage.removeItem("osmi_checkout_name");
 
-            localStorage.removeItem("osmi_checkout_email");
-            localStorage.removeItem("osmi_checkout_name");
+
 
             return;
           }
@@ -214,14 +214,20 @@ function SuccessPageContent() {
             data.orderStatus === "cancelled"
           ) {
             if (!cancelled) {
-              setState("error");
+              setState("failed");
               setError(
-                "El pago no pudo confirmarse correctamente."
+                "El pago fue rechazado o la orden quedó cancelada. Si ves un cargo, conserva el comprobante y consulta con soporte."
               );
             }
             return;
           }
-        } catch {
+        } catch (issue) {
+          if (cancelled || token !== sessionToken()) return;
+          if (issue instanceof ApiError && [401, 403, 404].includes(issue.status)) {
+            setState("error");
+            setError("Esta sesión no puede consultar la orden. Abre la pestaña original o contacta a soporte.");
+            return;
+          }
           if (attempt === maxAttempts - 1 && !cancelled) {
             setState("error");
             setError(
@@ -237,282 +243,89 @@ function SuccessPageContent() {
       }
 
       if (!cancelled) {
-        setState("error");
+        setState("pending");
         setError(
           "La compra sigue procesándose. Si Stripe confirmó el cargo, no realices otro pago."
         );
       }
     }
 
-    confirmPurchase();
+    void confirmPurchase().catch(() => {
+      if (!cancelled) {
+        setState("error");
+        setError("La consulta está temporalmente indisponible. Comprueba el estado del pago antes de volver a comprar.");
+      }
+    });
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [searchParams, clearCart]);
+  }, [searchParams, clearCart, token]);
 
-  if (state === "processing") {
+  if (state !== "completed" || !confirmation || confirmedSession !== token) {
+    const status = state === "completed" ? "processing" : state;
+    const titles = {
+      processing: "Confirmando tu compra",
+      pending: "Tu pago sigue en revisión",
+      failed: "El pago no se completó",
+      error: "No pudimos confirmar la compra",
+    };
     return (
-      <div className="min-h-screen flex flex-col bg-black">
+      <div className="flex min-h-svh flex-col">
         <Navbar />
-
-        <main className="flex-1 flex items-center justify-center px-4">
-          <div className="glass-card max-w-xl w-full p-10 text-center border border-white/10">
-            <Loader2
-              size={48}
-              className="animate-spin text-primary mx-auto mb-6"
-            />
-
-            <h1 className="text-3xl font-black text-foreground mb-3">
-              Confirmando tu compra
-            </h1>
-
-            <p className="text-muted">
-              Estamos esperando la confirmación final del pago y
-              preparando tus boletos.
-            </p>
-
-            <p className="text-xs text-muted-dark mt-4">
-              No cierres esta ventana y no realices otro pago.
-            </p>
-          </div>
-        </main>
-
-        <Footer />
-      </div>
-    );
-  }
-
-  if (state === "error" || !confirmation) {
-    return (
-      <div className="min-h-screen flex flex-col bg-black">
-        <Navbar />
-
-        <main className="flex-1 flex items-center justify-center px-4">
-          <div className="glass-card max-w-xl w-full p-10 text-center border border-danger/20">
-            <AlertCircle
-              size={48}
-              className="text-danger mx-auto mb-6"
-            />
-
-            <h1 className="text-3xl font-black text-foreground mb-3">
-              No pudimos confirmar la compra todavía
-            </h1>
-
-            <p className="text-muted mb-8">{error}</p>
-
-            <button
-              onClick={() => window.location.reload()}
-              className="btn-primary px-8 py-3"
-            >
-              Intentar nuevamente
-            </button>
-            <Link href="/ayuda" className="mt-4 inline-flex min-h-11 items-center justify-center px-4 text-sm font-semibold text-primary hover:underline">
-              Contactar a soporte
-            </Link>
-          </div>
-        </main>
-
+        <OsmiStatus title={titles[status]} alert={status === "error" || status === "failed"}
+          actions={status !== "processing" ? <>
+            {status === "failed" ? <Link href="/events">Volver a los eventos</Link> : <button type="button" onClick={() => window.location.reload()}>Volver a consultar</button>}
+            <Link href="/ayuda">Ir a Ayuda</Link>
+          </> : undefined}>
+          <p role="status">{status === "processing" ? "Estamos consultando el estado del pago. Mantén esta pestaña abierta." : error}</p>
+        </OsmiStatus>
         <Footer />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-black overflow-hidden">
-      <div className="fixed inset-0 pointer-events-none">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-success/5 via-transparent to-transparent" />
-        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-success/5 rounded-full blur-3xl animate-float" />
-        <div
-          className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-primary/5 rounded-full blur-3xl animate-float"
-          style={{ animationDelay: "1.5s" }}
-        />
-      </div>
-
+    <div className="flex min-h-svh flex-col">
       <Navbar />
-
-      <main className="flex-1 max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-16 w-full relative z-10">
-        <div className="glass-card p-8 sm:p-12 border border-success/20 glow-success animate-fade-in-up relative overflow-hidden">
-          <div className="absolute -top-32 -right-32 w-64 h-64 bg-success/10 rounded-full blur-3xl" />
-          <div className="absolute -bottom-32 -left-32 w-64 h-64 bg-primary/5 rounded-full blur-3xl" />
-
-          <div className="relative z-10 text-center">
-            <div className="inline-flex items-center justify-center w-24 h-24 rounded-full bg-success/10 border-4 border-success/20 mb-6 animate-float">
-              <CheckCircle
-                size={56}
-                className="text-success"
-              />
+      <main className={styles.checkout}>
+        <header className={styles.title}>
+          <h1>Tu compra está confirmada</h1>
+          <p>Tu pago fue confirmado y tus boletos quedaron registrados.</p>
+        </header>
+        <div className={styles.columns}>
+          <section className={styles.form} aria-labelledby="order-title">
+            <h2 id="order-title">Boletos de tu orden</h2>
+            {confirmation.items.map((item, index) => (
+              <section key={item.ticketTypeId + "-" + index} className={styles.event}>
+                <h3>{item.eventName || item.ticketTypeName}</h3>
+                <ul><li><span>{item.quantity} × {item.ticketTypeName}</span>
+                  <strong>{formatMoney(item.totalPrice, confirmation.currency)}</strong></li></ul>
+              </section>
+            ))}
+            <div className={styles.total}>
+              <span>Total pagado</span><strong>{formatMoney(confirmation.totalAmount, confirmation.currency)}</strong>
             </div>
-
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-success/10 border border-success/20 text-success text-xs font-bold tracking-widest mb-4">
-              <Sparkles size={14} />
-              COMPRA CONFIRMADA
+          </section>
+          <aside className={styles.summary} aria-labelledby="confirmation-next">
+            <h2 id="confirmation-next">Tus boletos</h2>
+            <div className={styles.notice}>
+              <span className={styles.micro}>Número de orden</span>
+              <strong className="break-all font-mono">{confirmation.orderId}</strong>
+              {confirmation.customerEmail && <span className="break-all">Correo de compra: {confirmation.customerEmail}</span>}
             </div>
-
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-black text-foreground mb-3">
-              ¡Tu compra fue exitosa! 🎉
-            </h1>
-
-            <p className="text-muted text-base sm:text-lg max-w-xl mx-auto mb-6">
-              Tu pago fue confirmado y tus boletos están
-              registrados correctamente.
-            </p>
-
-            <div className="bg-white/5 rounded-2xl px-6 py-3 inline-block border border-white/10 mb-6">
-              <p className="text-xs text-muted-dark">
-                NÚMERO DE ORDEN
-              </p>
-
-              <p className="text-sm sm:text-lg font-mono font-bold text-primary tracking-wide break-all">
-                {confirmation.orderId}
-              </p>
-            </div>
-
-            <div className="flex items-center justify-center gap-2 text-sm text-muted mb-8 flex-wrap">
-              <Mail
-                size={16}
-                className="text-secondary"
-              />
-
-              <span>Correo de la compra:</span>
-
-              <span className="text-foreground font-semibold">
-                {confirmation.customerEmail}
-              </span>
-            </div>
-
-            {confirmation.customerName && (
-              <p className="text-sm text-muted mb-6">
-                Compra realizada por{" "}
-                <span className="text-foreground font-semibold">
-                  {confirmation.customerName}
-                </span>
-              </p>
-            )}
-
-            <div className="text-left mb-8">
-              <h3 className="text-lg font-bold text-foreground mb-4 flex items-center gap-2">
-                <Ticket
-                  size={20}
-                  className="text-primary"
-                />
-                Boletos adquiridos
-              </h3>
-
-              <div className="space-y-4">
-                {confirmation.items.map((item, index) => (
-                  <div
-                    key={`${item.ticketTypeId}-${index}`}
-                    className="bg-white/5 rounded-2xl p-4 sm:p-6 border border-white/10"
-                  >
-                    {item.eventName && (
-                      <h4 className="font-bold text-foreground text-lg mb-3">
-                        {item.eventName}
-                      </h4>
-                    )}
-
-                    <div className="flex justify-between gap-4 text-sm">
-                      <span className="text-muted">
-                        {item.ticketTypeName} x{item.quantity}
-                      </span>
-
-                      <span className="text-foreground font-medium">
-                        {formatMoney(
-                          item.totalPrice,
-                          confirmation.currency
-                        )}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between gap-4 text-xs text-muted-dark mt-2">
-                      <span>Precio unitario</span>
-
-                      <span>
-                        {formatMoney(
-                          item.unitPrice,
-                          confirmation.currency
-                        )}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex justify-between text-lg font-bold mt-5 pt-5 border-t border-white/10">
-                <span className="text-foreground">
-                  Total
-                </span>
-
-                <span className="text-primary">
-                  {formatMoney(
-                    confirmation.totalAmount,
-                    confirmation.currency
-                  )}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row gap-4 justify-center mb-6">
-              <button
-                onClick={() => router.push("/dashboard")}
-                className="inline-flex items-center justify-center gap-2 px-8 py-4 rounded-2xl bg-gradient-to-r from-primary to-secondary text-white font-bold hover:shadow-2xl hover:shadow-primary/30 transition-all"
-              >
-                <Ticket size={18} />
-                Ver mis boletos
-                <ChevronRight size={16} />
-              </button>
-
-              <button
-                onClick={() => router.push("/events")}
-                className="inline-flex items-center justify-center gap-2 px-8 py-4 rounded-2xl bg-white/5 border border-white/10 text-foreground font-semibold hover:bg-white/10 transition-all"
-              >
-                <ArrowRight size={18} />
-                Explorar más eventos
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-center gap-4 mt-8 pt-6 border-t border-white/10 text-xs text-muted-dark">
-              <span className="flex items-center gap-1.5">
-                <Shield
-                  size={14}
-                  className="text-success"
-                />
-                Pago verificado
-              </span>
-
-              <span className="w-px h-3 bg-white/10" />
-
-              <span className="flex items-center gap-1.5">
-                <CheckCircle
-                  size={14}
-                  className="text-success"
-                />
-                Orden completada
-              </span>
-            </div>
+            {token ? <Link href="/dashboard" className={styles.primary}>Abrir Mis boletos</Link> :
+              <p className={styles.muted}>Revisa el buzón que usaste al comprar y conserva tu comprobante.</p>}
             <Link href={process.env.NEXT_PUBLIC_OSMI_BUYER_SUPPORT_ENABLED === "true" &&
-              process.env.NEXT_PUBLIC_OSMI_GUEST_PURCHASE_RECOVERY_ENABLED === "true" ? "/ayuda/boletos" : "/ayuda"}
-              className="mt-6 inline-flex min-h-11 items-center justify-center text-sm font-semibold text-primary hover:underline">
-              ¿No recibiste tus boletos?
+              process.env.NEXT_PUBLIC_OSMI_GUEST_PURCHASE_RECOVERY_ENABLED === "true" ? "/ayuda/boletos" : "/ayuda"} className={styles.secondary}>
+              Ayuda con mis boletos
             </Link>
-          </div>
+          </aside>
         </div>
-
         {process.env.NEXT_PUBLIC_OSMI_TICKET_REFUNDS_ENABLED === "true" && refundCheckoutProof &&
           <TicketRefundPanel orderId={confirmation.orderId} checkoutProof={refundCheckoutProof} />}
-
-        <div className="mt-12 text-center">
-          <Link
-            href="/events"
-            className="inline-flex items-center gap-2 text-primary hover:text-secondary transition-colors"
-          >
-            <Gift size={18} />
-            Descubrir más eventos
-            <ChevronRight size={16} />
-          </Link>
-        </div>
       </main>
-
       <Footer />
     </div>
   );
@@ -520,28 +333,11 @@ function SuccessPageContent() {
 
 export default function SuccessPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen flex flex-col bg-black">
-          <Navbar />
-          <main className="flex-1 flex items-center justify-center px-4">
-            <div className="glass-card max-w-xl w-full p-10 text-center border border-white/10">
-              <Loader2
-                size={48}
-                className="animate-spin text-primary mx-auto mb-6"
-              />
-              <h1 className="text-3xl font-black text-foreground mb-3">
-                Preparando confirmación
-              </h1>
-              <p className="text-muted">
-                Estamos cargando la información de tu compra.
-              </p>
-            </div>
-          </main>
-          <Footer />
-        </div>
-      }
-    >
+    <Suspense fallback={<div className="flex min-h-svh flex-col">
+      <Navbar />
+      <OsmiStatus title="Consultando tu compra"><p>Un momento mientras comprobamos el estado.</p></OsmiStatus>
+      <Footer />
+    </div>}>
       <SuccessPageContent />
     </Suspense>
   );

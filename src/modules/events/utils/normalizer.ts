@@ -7,6 +7,10 @@ export interface RawEvent {
   public_id?: string;
   name?: string;
   description?: string;
+  shortDescription?: string;
+  short_description?: string;
+  venueDetails?: string;
+  venue_details?: string;
   location?: string;
   venueName?: string;
   venue_name?: string;
@@ -30,6 +34,8 @@ export interface NormalizedEvent {
   public_id: string;
   name: string;
   description: string;
+  shortDescription: string;
+  venueAddress: string;
   location: string;
   start_date: string;
   image_url: string;
@@ -54,12 +60,17 @@ export function normalizeEvent(event: RawEvent): NormalizedEvent {
     location = event.location;
   }
 
+  const shortDescription = event.shortDescription ?? event.short_description;
+  const venueAddress = event.venueDetails ?? event.venue_details;
+
   return {
     public_id: event.public_id || event.publicId || event.id || "",
     name: event.name || "Evento sin nombre",
     description: event.description || "",
+    shortDescription: typeof shortDescription === "string" ? shortDescription.trim() : "",
+    venueAddress: typeof venueAddress === "string" ? venueAddress.trim() : "",
     location: location,
-    start_date: event.start_date || event.startDate || new Date().toISOString(),
+    start_date: event.start_date || event.startDate || "",
     image_url: event.imageUrl || event.image_url || event.coverImageUrl || event.cover_image_url || "",
     min_price: event.min_price || event.minPrice || 0,
     latitude: event.latitude,

@@ -228,3 +228,20 @@ test("a completed purchase releases its shared attempt so identical cart may be 
   assert.notEqual(f.store.getItem("osmi_checkout_attempt_id"), firstId);
   assert.equal(f.calls.filter((call) => call.path === "/v1/orders").length, 2);
 });
+
+test("cross-tab marker contains no contact, cart, order or payment data", async () => {
+  const f = fixture();
+  await prepareCheckout(f.api, f.store, { ...input, acceptedPolicyVersion: "release-1" }, f.coordinator);
+  const marker = JSON.parse(f.shared.get("osmi_checkout_attempt"));
+  assert.deepEqual(Object.keys(marker).sort(), ["id", "recoveryKey"]);
+  assert.equal(marker.id, f.calls[0].body.checkout_attempt_id);
+  assert.notEqual(marker.recoveryKey, f.calls[0].body.checkout_proof);
+});
+
+test("a different session cannot reuse an existing checkout in the same tab", async () => {
+  const f = fixture();
+  await prepareCheckout(f.api, f.store, { ...input, token: "first-test-session" }, f.coordinator);
+  await assert.rejects(prepareCheckout(f.api, f.store, { ...input, token: "other-test-session" }, f.coordinator), PendingOrderConflict);
+  await assert.rejects(prepareCheckout(f.api, f.store, input, f.coordinator), PendingOrderConflict);
+  assert.deepEqual(f.calls.map(call => call.path), ["/v1/orders", "/v1/payments/intent"]);
+});

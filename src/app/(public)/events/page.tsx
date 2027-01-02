@@ -8,6 +8,8 @@ import { Navbar } from "@/components/navigation/Navbar";
 import { Footer } from "@/components/navigation/Footer";
 import { EventCard } from "@/components/ui/EventCard";
 import { CATEGORIES } from "@/lib/categories";
+import { CatalogSearch } from "@/components/events/CatalogSearch";
+import { catalogCategory, catalogHref, matchesCatalog, readCatalogParam } from "@/modules/events/catalog-filter";
 import { PublicReadNotice } from "@/components/events/PublicReadNotice";
 import { readEventCatalog } from "@/modules/events/public-api";
 
@@ -17,18 +19,14 @@ export const metadata: Metadata = {
   alternates: { canonical: "/events" },
 };
 
-type EventsPageProps = { searchParams: Promise<{ category?: string; search?: string }> };
+type EventsPageProps = { searchParams: Promise<{ category?: string | string[]; search?: string | string[] }> };
 
 export default async function EventsPage({ searchParams }: EventsPageProps) {
   const [params, catalog] = await Promise.all([searchParams, readEventCatalog()]);
   const allEvents = catalog.ok ? catalog.data : [];
-  const category = CATEGORIES.find((item) => item.slug === params.category);
-  const query = (params.search ?? "").trim();
-  const filtered = allEvents.filter((event) => {
-    const categoryMatch = !category || event.category.toLowerCase() === category.slug || event.tags.some((tag) => tag.toLowerCase().includes(category.slug));
-    const searchMatch = !query || `${event.name} ${event.description}`.toLocaleLowerCase("es-MX").includes(query.toLocaleLowerCase("es-MX"));
-    return categoryMatch && searchMatch;
-  });
+  const category = catalogCategory(readCatalogParam(params.category, 32));
+  const query = readCatalogParam(params.search);
+  const filtered = allEvents.filter(event => matchesCatalog(event, category?.slug, query));
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
@@ -39,11 +37,12 @@ export default async function EventsPage({ searchParams }: EventsPageProps) {
           <h1 className="text-3xl font-bold tracking-tight text-white sm:text-5xl">{category ? category.label : "Explorar eventos"}</h1>
           {catalog.ok && <p className="mt-3 text-sm text-muted">{filtered.length} {filtered.length === 1 ? "evento disponible" : "eventos disponibles"}</p>}
         </div>
+        <div className="mb-5 max-w-xl"><CatalogSearch key={query} query={query} category={category?.slug} /></div>
         <nav id="categorias" aria-label="Filtrar eventos por categoría" className="mb-8 flex gap-2 overflow-x-auto pb-2 scroll-mt-24 sm:flex-wrap sm:overflow-visible">
-          <Link href="/events" aria-current={!category && !query ? "page" : undefined} className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-semibold transition ${!category && !query ? "border-primary/45 bg-primary/15 text-[#ff80e7]" : "border-white/10 bg-white/[.04] text-muted hover:border-primary/35 hover:text-white"}`}>Todos</Link>
-          {CATEGORIES.map((item) => <Link key={item.slug} href={`/events?category=${item.slug}`} aria-current={category?.slug === item.slug ? "page" : undefined} className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-semibold transition ${category?.slug === item.slug ? "border-primary/45 bg-primary/15 text-[#ff80e7]" : "border-white/10 bg-white/[.04] text-muted hover:border-primary/35 hover:text-white"}`}>{item.label}</Link>)}
+          <Link href={catalogHref(undefined, query)} aria-current={!category ? "page" : undefined} className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-semibold transition ${!category ? "border-primary/45 bg-primary/15 text-[#ff80e7]" : "border-white/10 bg-white/[.04] text-muted hover:border-primary/35 hover:text-white"}`}>Todos</Link>
+          {CATEGORIES.map((item) => <Link key={item.slug} href={catalogHref(item.slug, query)} aria-current={category?.slug === item.slug ? "page" : undefined} className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-semibold transition ${category?.slug === item.slug ? "border-primary/45 bg-primary/15 text-[#ff80e7]" : "border-white/10 bg-white/[.04] text-muted hover:border-primary/35 hover:text-white"}`}>{item.label}</Link>)}
         </nav>
-        {query && <div className="mb-6 flex flex-wrap items-center gap-2 text-sm text-muted">Resultados para <span className="text-white">“{query}”</span><Link href="/events" aria-label="Quitar búsqueda" className="inline-flex min-h-10 items-center gap-1 rounded-full border border-white/10 px-3 text-xs font-semibold text-primary hover:border-primary/40"><X size={14} /> Quitar filtro</Link></div>}
+        {query && <div className="mb-6 flex flex-wrap items-center gap-2 text-sm text-muted">Resultados para <span className="text-white">“{query}”</span><Link href={catalogHref(category?.slug)} aria-label="Quitar búsqueda" className="inline-flex min-h-10 items-center gap-1 rounded-full border border-white/10 px-3 text-xs font-semibold text-primary hover:border-primary/40"><X size={14} /> Quitar filtro</Link></div>}
         {!catalog.ok ? (
           <PublicReadNotice issue={catalog.issue} subject="la cartelera" />
         ) : filtered.length ? (

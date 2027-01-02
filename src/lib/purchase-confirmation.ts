@@ -23,6 +23,7 @@ export function confirmationReference(
   orderIdFromUrl: string | null,
   paymentIntentFromUrl: string | null,
   hasAuthenticatedSession = false,
+  allowStoredProof = true,
 ): ConfirmationReference | null {
   const activeOrderId = store.getItem("osmi_order_id") || "";
   const completedOrderId = store.getItem("osmi_completed_order_id") || "";
@@ -32,9 +33,9 @@ export function confirmationReference(
   const paymentIntentId = paymentIntentFromUrl ||
     (active ? store.getItem("osmi_payment_intent_id") : null) ||
     (completed ? store.getItem("osmi_completed_payment_intent_id") : null) || "";
-  const checkoutProof =
+  const checkoutProof = allowStoredProof ?
     (active ? store.getItem("osmi_checkout_proof") : null) ||
-    (completed ? store.getItem("osmi_completed_checkout_proof") : null) || "";
+    (completed ? store.getItem("osmi_completed_checkout_proof") : null) || "" : "";
   // A linked historical order can predate checkout proofs. Only a signed-in
   // buyer may attempt that read; the Server still verifies the current DB link.
   return orderId && paymentIntentId && (checkoutProof || hasAuthenticatedSession)
