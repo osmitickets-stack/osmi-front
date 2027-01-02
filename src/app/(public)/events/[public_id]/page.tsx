@@ -65,25 +65,25 @@ export default async function EventPage({ params }: { params: Promise<{ public_i
       <main className={styles.frame}>
         <Link href="/events" className={styles.back}><ArrowLeft size={17} aria-hidden="true" /> Volver a eventos</Link>
 
-        <section className={styles.hero} aria-labelledby="event-title">
-          <div className={styles.heroCopy}>
-            <p className={styles.eyebrow}><Ticket size={16} aria-hidden="true" /> En cartelera</p>
-            <h1 id="event-title">{event.name}</h1>
-            <ul className={styles.facts} aria-label="Datos del evento">
-              <li><CalendarDays size={19} aria-hidden="true" /><div><span>Fecha</span><strong>{formattedDate}</strong></div></li>
-              {formattedTime && <li><Clock3 size={19} aria-hidden="true" /><div><span>Hora</span><strong>{formattedTime}</strong></div></li>}
-              <li><MapPin size={19} aria-hidden="true" /><div><span>Lugar</span><strong>{venue || "Por confirmar"}</strong></div></li>
-            </ul>
-            <a className={styles.primary} href="#seleccion-boletos">Ver boletos <ArrowDown size={17} aria-hidden="true" /></a>
-          </div>
-          {event.image_url && (
-            <figure className={styles.art}>
-              <Image src={event.image_url} alt={`Cartel de ${event.name}`} fill preload sizes="(max-width: 760px) 100vw, (max-width: 1280px) 45vw, 560px" />
-            </figure>
-          )}
-        </section>
-
         <div className={styles.details}>
+          <section className={styles.hero} aria-labelledby="event-title">
+            <div className={styles.heroCopy}>
+              <p className={styles.eyebrow}><Ticket size={16} aria-hidden="true" /> En cartelera</p>
+              <h1 id="event-title">{event.name}</h1>
+              <ul className={styles.facts} aria-label="Datos del evento">
+                <li><CalendarDays size={19} aria-hidden="true" /><div><span>Fecha</span><strong>{formattedDate}</strong></div></li>
+                {formattedTime && <li><Clock3 size={19} aria-hidden="true" /><div><span>Hora</span><strong>{formattedTime}</strong></div></li>}
+                <li><MapPin size={19} aria-hidden="true" /><div><span>Lugar</span><strong>{venue || "Por confirmar"}</strong></div></li>
+              </ul>
+              <a className={styles.primary} href="#seleccion-boletos">Ver boletos <ArrowDown size={17} aria-hidden="true" /></a>
+            </div>
+            {event.image_url && (
+              <figure className={styles.art}>
+                <Image src={event.image_url} alt={`Cartel de ${event.name}`} fill preload sizes="(max-width: 760px) 100vw, (max-width: 1280px) 45vw, 590px" />
+              </figure>
+            )}
+          </section>
+
           <section id="seleccion-boletos" className={styles.select} aria-labelledby="event-tickets-title">
             <div>
               <h2 id="event-tickets-title">Elige tus boletos</h2>
